@@ -16,6 +16,7 @@ node --version     # v22.13.0 or higher
 npm run demo       # Build 1: the booking story in the terminal
 npm run benchmark  # Build 1: Map.get versus Array.find
 npm test           # Build 2 onwards: every automated test
+npm start          # Build 3 onwards: http://localhost:3000 (PORT to change it)
 ```
 
 There is nothing to `npm install`: the project uses no outside packages.
@@ -24,9 +25,11 @@ There is nothing to `npm install`: the project uses no outside packages.
 
 ```
 src/domain/   plain rules: no I/O, no HTTP
+src/http/     router and HTTP server: translation only
 scripts/      things you run by hand
+public/       the website (static files)
 test/         automated tests (node:test), one per acceptance criterion
-docs/         milestones, user stories and the AI log
+docs/         milestones, user stories, architecture and the AI log
 ```
 
 ## Rules of the road

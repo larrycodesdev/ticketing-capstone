@@ -26,3 +26,15 @@ For every significant prompt: what I asked, what came back, and what was wrong w
   - The first lookup of the sort option was `COMPARATORS[sortBy]`. With `sortBy = 'constructor'` that finds `Object`'s constructor instead of throwing `VALIDATION`. It now uses `Object.hasOwn`, with a test.
   - A draft event could still be booked through `bookTickets`. Now only a published event can be booked (`INVALID_STATE`), and the Build 1 demo publishes its event first.
 - **Rules I was unsure about:** time zones. Date-only `from`/`to` mean the start or end of that day in UTC, so an event at 00:30 Lagos time on 6 December (23:30 UTC on the 5th) counts as 5 December. I left it as UTC and noted it here. The search also matches the venue, as the prompt says, though S05 only mentions titles.
+
+## Build 3
+
+### Prompt 1: Build 3 prompt (docs/build-3.md)
+- **What I asked:** The Build 3 prompt: `docs/architecture.md` with three Mermaid diagrams, the booking state machine as data, a router with `:params`, a `node:http` server with `/health`, JSON errors and static files, `config.js`, `server.js`, `npm start`, and tests.
+- **What came back:** All of it, plus a 405 with an `Allow` header for a known path with the wrong method, a 1 MB body limit (413), a 415 for a body that is not JSON, and `HEAD` support. `inventory.js` now uses `assertTransition` for cancelling, so the Build 1 core follows the same table.
+- **What was wrong (or "nothing"), and what I changed:**
+  - `config.js` found `public/` with `new URL('../public/', import.meta.url).pathname`. Our folder is "DSA Ticketing project", and `.pathname` keeps the spaces as `%20`, so the server would have answered 404 for every page. It now uses `fileURLToPath`. A test serves `index.html` from this real folder, so it would catch this.
+  - The router looked up states and sort options with `obj[key]`. For the state machine, `canTransition('toString', 'paid')` would have found `Object.prototype.toString`. `Object.hasOwn` fixes it, with a test.
+  - I checked that the path-escape tests can fail. I removed both protections (normalising the path, then checking it is still inside `public/`) and two tests failed (`%2e%2e%2fpackage.json` and `..%2fsrc%2fconfig.js`: `fetch` and the URL parser clean up plain `../` themselves, so the tests send raw HTTP to try the encoded forms too). With the code restored, all 112 pass.
+  - My first try at that check used `git stash`, which would have swept up all the uncommitted Build 3 work. My tool refused it, and I used a copy of the file instead. Lesson: never use a git command as a quick backup in the middle of work.
+- **Rules I was unsure about:** which status a `DomainError` code with no entry in the table should get (400, and unknown non-domain errors get 500); whether `paid -> cancelled` should exist next to `paid -> refunded` (kept, as the prompt lists it: Build 8 uses it for a cancel with a 0% refund).

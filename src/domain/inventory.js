@@ -11,6 +11,7 @@
 import { DomainError, ErrorCode } from './errors.js';
 import { newId, newReference, normalizeReference } from './ids.js';
 import { Queue } from './waitlistQueue.js';
+import { BookingState, assertTransition } from './bookingStateMachine.js';
 import { requireText, optionalText, requireInteger, requireIsoDate } from './validation.js';
 import { toEventSummary } from './eventSearch.js';
 
@@ -21,10 +22,6 @@ export const EventStatus = Object.freeze({
   PUBLISHED: 'published',
 });
 
-export const BookingStatus = Object.freeze({
-  PENDING: 'pending',
-  CANCELLED: 'cancelled',
-});
 
 /** All state lives here. Maps give O(1) lookup by key. */
 export function createStore() {
@@ -176,7 +173,7 @@ export function bookTickets(store, { tierId, attendeeId, attendeeName, quantity 
     quantity,
     unitPriceCents: tier.priceCents,
     totalCents,
-    status: BookingStatus.PENDING,
+    status: BookingState.PENDING,
     createdAt: new Date().toISOString(),
     cancelledAt: null,
   };
@@ -198,12 +195,13 @@ export function findBookingByReference(store, reference) {
  */
 export function cancelBooking(store, reference) {
   const booking = getBookingByReferenceOrThrow(store, reference);
-  if (booking.status === BookingStatus.CANCELLED) {
+  if (booking.status === BookingState.CANCELLED) {
     throw new DomainError(ErrorCode.ALREADY_CANCELLED, `Booking ${booking.reference} is already cancelled`);
   }
+  assertTransition(booking.status, BookingState.CANCELLED);
   const tier = getTierOrThrow(store, booking.tierId);
 
-  booking.status = BookingStatus.CANCELLED;
+  booking.status = BookingState.CANCELLED;
   booking.cancelledAt = new Date().toISOString();
   tier.sold -= booking.quantity;
 
