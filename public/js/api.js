@@ -1,9 +1,8 @@
 /**
- * The ONLY file the pages use to get or change data. Pages never call fetch.
- * Build 6: answers from mockData.js, with the same shapes and error codes as the
- * real API (docs/api-examples.md). Build 7 swaps the inside for fetch; the pages do not change.
+ * The ONLY file the pages use to get or change data. Pages never call fetch themselves.
+ * Build 7: talks to the real API and sends the login token as Authorization: Bearer <token>.
  */
-import { MOCK_EVENTS, MOCK_HOLD_MINUTES } from './mockData.js';
+import { getToken, clearSession } from './session.js';
 
 export class ApiError extends Error {
   constructor(status, code, message) {
@@ -14,79 +13,67 @@ export class ApiError extends Error {
   }
 }
 
-const events = structuredClone(MOCK_EVENTS);
-const bookings = new Map();
-const delay = (value) => new Promise((resolve) => setTimeout(() => resolve(structuredClone(value)), 250));
-const fail = (status, code, message) => new Promise((_, reject) => setTimeout(() => reject(new ApiError(status, code, message)), 250));
+async function request(method, path, body) {
+  const headers = { accept: 'application/json' };
+  const token = getToken();
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (body !== undefined) headers['content-type'] = 'application/json';
 
-const seatsLeft = (tier) => tier.capacity - tier.sold;
-const withSeats = (event) => ({ ...event, tiers: event.tiers.map((t) => ({ ...t, seatsLeft: seatsLeft(t) })) });
-const summary = (event) => ({
-  id: event.id, title: event.title, city: event.city, venue: event.venue, startsAt: event.startsAt, status: event.status,
-  tierCount: event.tiers.length,
-  minPriceCents: event.tiers.length ? Math.min(...event.tiers.map((t) => t.priceCents)) : null,
-  seatsLeft: event.tiers.reduce((sum, t) => sum + seatsLeft(t), 0),
-});
-
-/** Same query parameters as GET /api/events. (A simplified copy of the server's search, for the mock only.) */
-export function listEvents({ q, city, maxPriceCents, sort = 'date' } = {}) {
-  if (!['date', 'price', 'availability'].includes(sort)) return fail(400, 'VALIDATION', 'Unknown sort option');
-  const needle = q?.trim().toLowerCase();
-  let list = events.filter((e) => e.status === 'published').map(summary).filter((e) =>
-    (!needle || e.title.toLowerCase().includes(needle) || (e.venue ?? '').toLowerCase().includes(needle))
-    && (!city || e.city.toLowerCase() === city.trim().toLowerCase())
-    && (maxPriceCents === undefined || (e.minPriceCents !== null && e.minPriceCents <= maxPriceCents)));
-  const byTitle = (a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
-  const compare = {
-    date: (a, b) => a.startsAt.localeCompare(b.startsAt) || byTitle(a, b),
-    price: (a, b) => (a.minPriceCents ?? Infinity) - (b.minPriceCents ?? Infinity) || byTitle(a, b),
-    availability: (a, b) => b.seatsLeft - a.seatsLeft || byTitle(a, b),
-  }[sort];
-  list = list.toSorted(compare);
-  return delay({ events: list, count: list.length });
+  let res;
+  try {
+    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    throw new ApiError(0, 'NETWORK', 'Could not reach the server. Check your connection and try again.');
+  }
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    throw new ApiError(res.status, 'BAD_RESPONSE', 'The server sent an unexpected reply.');
+  }
+  if (!res.ok) {
+    if (res.status === 401 && token) clearSession(); // the token expired or was revoked
+    throw new ApiError(res.status, data?.error?.code ?? 'UNKNOWN', data?.error?.message ?? `Request failed (${res.status})`);
+  }
+  return data;
 }
 
-export function getEvent(id) {
-  const event = events.find((e) => e.id === id && e.status === 'published');
-  return event ? delay(withSeats(event)) : fail(404, 'NOT_FOUND', 'That event does not exist or is no longer on sale.');
+const query = (params) => {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && String(value).trim() !== '') search.set(key, String(value));
+  }
+  return search.size ? `?${search}` : '';
+};
+const ref = (reference) => encodeURIComponent(reference);
+const id = (value) => encodeURIComponent(value);
+
+// Accounts
+export const signup = (input) => request('POST', '/api/auth/signup', input);
+export const login = (input) => request('POST', '/api/auth/login', input);
+export const me = () => request('GET', '/api/auth/me');
+
+// Events (public)
+export const listEvents = ({ q, city, maxPriceCents, sort } = {}) => request('GET', `/api/events${query({ q, city, maxPriceCents, sort })}`);
+export const getEvent = (eventId) => request('GET', `/api/events/${id(eventId)}`);
+export async function listCities() {
+  const { events } = await listEvents();
+  return [...new Set(events.map((e) => e.city))].sort((a, b) => a.localeCompare(b));
 }
 
-/** The distinct cities, for the city filter. */
-export function listCities() {
-  return delay([...new Set(events.map((e) => e.city))].sort());
-}
+// Bookings (attendee)
+export const createBooking = ({ tierId, quantity }) => request('POST', '/api/bookings', { tierId, quantity });
+export const getBooking = (reference) => request('GET', `/api/bookings/${ref(reference)}`);
+export const listMyBookings = () => request('GET', '/api/bookings');
+export const pay = (reference, { paymentToken }) => request('POST', `/api/bookings/${ref(reference)}/pay`, { paymentToken });
+export const cancelBooking = (reference) => request('POST', `/api/bookings/${ref(reference)}/cancel`);
 
-let referenceCounter = 0;
-const ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
-function mockReference() {
-  const bytes = crypto.getRandomValues(new Uint8Array(8));
-  const code = [...bytes].map((b) => ALPHABET[b % ALPHABET.length]).join('');
-  return `${code.slice(0, 4)}-${code.slice(4)}`;
-}
-export function createBooking({ tierId, quantity }) {
-  const event = events.find((e) => e.tiers.some((t) => t.id === tierId));
-  const tier = event?.tiers.find((t) => t.id === tierId);
-  if (!tier) return fail(404, 'NOT_FOUND', 'That ticket type no longer exists.');
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10) return fail(400, 'VALIDATION', 'Choose between 1 and 10 tickets.');
-  if (quantity > seatsLeft(tier)) return fail(409, 'SOLD_OUT', seatsLeft(tier) === 0 ? `${tier.name} is sold out` : `Only ${seatsLeft(tier)} left in ${tier.name}`);
-  tier.sold += quantity;
-  referenceCounter += 1;
-  const now = Date.now();
-  const booking = {
-    id: `bk-${referenceCounter}`, reference: mockReference(), eventId: event.id, tierId,
-    attendeeId: 'mock-user', quantity, unitPriceCents: tier.priceCents, totalCents: tier.priceCents * quantity, status: 'pending',
-    createdAt: new Date(now).toISOString(), holdExpiresAt: new Date(now + MOCK_HOLD_MINUTES * 60_000).toISOString(),
-    paidAt: null, cancelledAt: null, chargeId: null,
-  };
-  bookings.set(booking.reference, booking);
-  return delay(booking);
-}
-
-export function pay(reference, { paymentToken }) {
-  const booking = bookings.get(reference);
-  if (!booking) return fail(404, 'NOT_FOUND', 'Booking not found.');
-  if (booking.status !== 'pending') return fail(409, 'INVALID_TRANSITION', `A ${booking.status} booking cannot be paid.`);
-  if (paymentToken !== 'tok_ok') return fail(402, 'PAYMENT_DECLINED', 'Card declined');
-  Object.assign(booking, { status: 'paid', paidAt: new Date().toISOString(), chargeId: `ch_mock_${booking.id}` });
-  return delay(booking);
-}
+// Organizer
+export const listMyEvents = () => request('GET', '/api/organizer/events');
+export const createEvent = (input) => request('POST', '/api/events', input);
+export const updateEvent = (eventId, input) => request('PATCH', `/api/events/${id(eventId)}`, input);
+export const addTier = (eventId, input) => request('POST', `/api/events/${id(eventId)}/tiers`, input);
+export const publishEvent = (eventId) => request('POST', `/api/events/${id(eventId)}/publish`);
+export const unpublishEvent = (eventId) => request('POST', `/api/events/${id(eventId)}/unpublish`);
+export const listEventBookings = (eventId) => request('GET', `/api/organizer/events/${id(eventId)}/bookings`);

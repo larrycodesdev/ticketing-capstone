@@ -1,13 +1,17 @@
 // One event: its tiers, a quantity picker, checkout with a countdown, and mock card payment.
-import { getEvent, createBooking, pay } from '../api.js';
+import { getEvent, getBooking, createBooking, pay } from '../api.js';
+import { currentUser, goToLogin } from '../session.js';
 import { tokenizeCard, TEST_CARDS } from '../payments.js';
+import { renderNav } from '../nav.js';
 import { el, mount, formatMoney, formatDate, formatTime, formatCountdown, showMessage } from '../ui.js';
 
 const MAX_PER_BOOKING = 10;
 const eventBox = document.querySelector('#event');
 const checkout = document.querySelector('#checkout');
 const message = document.querySelector('#message');
-const eventId = new URLSearchParams(location.search).get('id');
+const params = new URLSearchParams(location.search);
+const eventId = params.get('id');
+const resumeReference = params.get('booking');
 
 let countdownTimer = null;
 
@@ -24,6 +28,15 @@ function tierStub(event, tier) {
   ]);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const user = currentUser();
+    if (!user) {
+      goToLogin('Log in or create an account to book tickets.');
+      return;
+    }
+    if (user.role !== 'attendee') {
+      showMessage(message, `You are logged in as ${user.role === 'organizer' ? 'an organizer' : 'staff'}. Log in with an attendee account to book tickets.`);
+      return;
+    }
     const button = form.querySelector('button');
     button.disabled = true;
     button.textContent = 'Holding seats…';
@@ -32,6 +45,10 @@ function tierStub(event, tier) {
       const booking = await createBooking({ tierId: tier.id, quantity: Number(quantity.value) });
       showCheckout(event, tier, booking);
     } catch (error) {
+      if (error.code === 'UNAUTHENTICATED') {
+        goToLogin('Your session ended. Log in again to book.');
+        return;
+      }
       showMessage(message, error.code === 'SOLD_OUT' ? `Sorry: ${error.message}. Try fewer tickets or another ticket type.` : error.message);
       await load(); // refresh the seat counts
     } finally {
@@ -165,7 +182,7 @@ function showConfirmation(event, tier, booking) {
         el('code', { class: 'ticket-ref', text: booking.reference }),
       ]),
     ]),
-    el('p', {}, el('a', { href: '/', text: 'Find more events' })),
+    el('p', { class: 'actions' }, [el('a', { href: '/tickets.html', text: 'See all my tickets' }), el('a', { href: '/', text: 'Find more events' })]),
   );
   checkout.querySelector('h2').focus();
 }
@@ -177,7 +194,13 @@ async function load() {
   }
   eventBox.setAttribute('aria-busy', 'true');
   try {
-    renderEvent(await getEvent(eventId));
+    const event = await getEvent(eventId);
+    renderEvent(event);
+    if (resumeReference && currentUser()) {
+      const booking = await getBooking(resumeReference);
+      const tier = event.tiers.find((t) => t.id === booking.tierId);
+      if (booking.status === 'pending' && tier && new Date(booking.holdExpiresAt) > new Date()) showCheckout(event, tier, booking);
+    }
   } catch (error) {
     mount(eventBox, el('p', { class: 'notice notice-error', text: error.message }), el('a', { href: '/', text: 'See all events' }));
   } finally {
@@ -186,3 +209,4 @@ async function load() {
 }
 
 load();
+renderNav();

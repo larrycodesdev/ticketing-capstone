@@ -7,6 +7,7 @@ import { openDatabase } from '../src/db/connection.js';
 import { createSqliteRepository } from '../src/repositories/sqlite.js';
 import { createEventService } from '../src/services/eventService.js';
 import { createBookingService } from '../src/services/bookingService.js';
+import { addUser } from './helpers.js';
 
 const EVENT = { title: 'Lagos Tech Meetup', city: 'Lagos', startsAt: '2027-01-16T16:00:00Z' };
 
@@ -17,6 +18,8 @@ describe('data survives a restart', () => {
     try {
       let db = openDatabase(file);
       let repo = createSqliteRepository(db);
+      await addUser(repo, 'org', 'organizer');
+      await addUser(repo, 'ada');
       const events = createEventService({ repo });
       const event = await events.createEvent('org', EVENT);
       const tier = await events.addTier('org', event.id, { name: 'G', priceCents: 500_000, capacity: 10 });
@@ -53,6 +56,8 @@ describe('the database refuses bad data even if the code forgets to check', () =
   const setup = async () => {
     const db = openDatabase(':memory:');
     const repo = createSqliteRepository(db);
+    await addUser(repo, 'org', 'organizer');
+    await addUser(repo, 'ada');
     const event = await createEventService({ repo }).createEvent('org', EVENT);
     return { db, repo, event };
   };
@@ -76,7 +81,7 @@ describe('the database refuses bad data even if the code forgets to check', () =
 
   test('two users cannot share an email (UNIQUE)', async () => {
     const { db } = await setup();
-    assert.throws(() => db.prepare("INSERT INTO users (id, email, created_at) VALUES ('u1', 'a@x.ng', 'now'), ('u2', 'a@x.ng', 'now')").run(), /UNIQUE constraint failed/);
+    assert.throws(() => db.prepare("INSERT INTO users (id, email, created_at) VALUES ('u1', 'a@x.ng', 'now'), ('u2', 'a@x.ng', 'now')").run(), /UNIQUE constraint failed: users.email/);
   });
 
   test('two bookings cannot share a reference (UNIQUE)', async () => {
@@ -93,7 +98,6 @@ describe('the database refuses bad data even if the code forgets to check', () =
   test('a total that is not unit price x quantity is refused', async () => {
     const { db, repo, event } = await setup();
     await repo.insertTier({ id: 't6', eventId: event.id, name: 'G', priceCents: 100, capacity: 5, sold: 0 });
-    db.prepare("INSERT INTO users (id, created_at) VALUES ('ada', 'now')").run();
     assert.throws(() => db.prepare(`INSERT INTO bookings (id, reference, event_id, tier_id, attendee_id, quantity, unit_price_cents, total_cents, status, created_at, hold_expires_at)
       VALUES ('b9', 'ZZZZ-ZZZZ', ?, 't6', 'ada', 2, 100, 150, 'pending', 'now', 'later')`).run(event.id), /CHECK constraint failed/);
   });

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log in · Box Office</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/pages/login.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="/">Box Office</a>
+      <nav aria-label="Main" id="nav"></nav>
+    </div>
+  </header>
+
+  <main class="wrap" id="main">
+    <h1 class="page-title">Log in</h1>
+    <p class="notice" id="why" hidden></p>
+    <div class="two-col">
+      <form id="login-form" class="panel" novalidate>
+        <h2 class="panel-title">I have an account</h2>
+        <div class="field"><label for="login-email">Email</label><input id="login-email" name="email" type="email" autocomplete="username" required></div>
+        <div class="field"><label for="login-password">Password</label><input id="login-password" name="password" type="password" autocomplete="current-password" required></div>
+        <p class="notice notice-error" role="alert" hidden></p>
+        <button class="button" type="submit">Log in</button>
+      </form>
+      <form id="signup-form" class="panel" novalidate>
+        <h2 class="panel-title">Create an account</h2>
+        <div class="field"><label for="signup-name">Name <span class="optional">(optional)</span></label><input id="signup-name" name="name" autocomplete="name"></div>
+        <div class="field"><label for="signup-email">Email</label><input id="signup-email" name="email" type="email" autocomplete="email" required></div>
+        <div class="field"><label for="signup-password">Password</label><input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="8" required aria-describedby="password-hint"><span class="hint" id="password-hint">At least 8 characters.</span></div>
+        <fieldset class="choice">
+          <legend>I want to</legend>
+          <label><input type="radio" name="role" value="attendee" checked> buy tickets</label>
+          <label><input type="radio" name="role" value="organizer"> sell tickets for my events</label>
+          <label><input type="radio" name="role" value="staff"> check people in at the door</label>
+        </fieldset>
+        <p class="notice notice-error" role="alert" hidden></p>
+        <button class="button" type="submit">Create account</button>
+      </form>
+    </div>
+  </main>
+</body>
+</html>

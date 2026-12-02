@@ -43,12 +43,28 @@ The database file is `data/ticketing.db` (set `DATABASE_PATH` to use another). D
 Pages get all their data through `public/js/api.js`; in Build 6 it answers from `public/js/mockData.js`.
 Test cards: `4242 4242 4242 4242` is approved, `4000 0000 0000 0002` is declined. The card number never leaves the browser.
 
+## Accounts and roles (Build 7)
+
+```bash
+cp .env.example .env   # then set AUTH_SECRET (the command to make one is in the file)
+npm run seed           # adds demo accounts: organizer@example.com, attendee@example.com, staff@example.com
+npm start
+```
+
+Sign up at http://localhost:3000/login.html as an attendee, an organizer or staff. Passwords are stored only as scrypt hashes; the API returns a signed HS256 token that the website sends as `Authorization: Bearer <token>`. Every role and ownership check happens on the server.
+
+| Role | Pages |
+|---|---|
+| Attendee | What's on, event, checkout, My tickets |
+| Organizer | My events: create, edit, add ticket types, publish, see bookings for their own events |
+| Staff | Check-in (Build 9) |
+
 ## Project layout
 
 ```
 src/domain/   plain rules: no I/O, no HTTP
 src/services/ business rules for the API, using domain rules and a repository
-src/repositories/ data access only (SQLite; memory.js is the Build 4 version)
+src/repositories/ data access only (SQLite)
 src/db/       SQLite schema (constraints), migrations and the connection
 src/lib/      outside services, such as the mock payment gateway
 src/http/     router, routes and HTTP server: translation only

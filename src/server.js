@@ -8,6 +8,7 @@ const config = loadConfig();
 const db = openDatabase(config.databasePath);
 const { server } = buildServer({
   repo: createSqliteRepository(db),
+  authSecret: config.authSecret,
   publicDir: config.publicDir,
   holdMinutes: config.holdMinutes,
 });

@@ -24,6 +24,10 @@ async function bookTheBuild4Way(repo, tierId) {
 async function race(label, bookOne) {
   const db = openDatabase(':memory:');
   const repo = createSqliteRepository(db);
+  const addUser = (id, role) => repo.insertUser({ id, email: `${id}@demo.local`, role, passwordHash: null, createdAt: new Date().toISOString() });
+  await addUser('organizer', 'organizer');
+  await addUser('someone', 'attendee');
+  for (let i = 0; i < PEOPLE; i += 1) await addUser(`attendee-${i}`, 'attendee');
   const events = createEventService({ repo });
   const event = await events.createEvent('organizer', { title: 'Last Seat Showdown', city: 'Lagos', startsAt: '2027-01-01T20:00:00Z' });
   const tier = await events.addTier('organizer', event.id, { name: 'General', priceCents: 100_000, capacity: CAPACITY });

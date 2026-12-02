@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { formatMoney, nairaToKobo, formatCountdown } from '../public/js/ui.js';
 import { tokenizeCard, TEST_CARDS } from '../public/js/payments.js';
-import { listEvents, getEvent, createBooking, pay } from '../public/js/api.js';
+import { safeNext } from '../public/js/session.js';
+import { toLagosInput, fromLagosInput } from '../public/js/ui.js';
 
 test('formatMoney: whole kobo in, naira out, in one place', () => {
   assert.equal(formatMoney(250_000), '₦2,500');
@@ -40,19 +41,16 @@ test('tokenizeCard: the card number never leaves this function, only a token doe
   assert.equal(tokenizeCard({ ...card, number: TEST_CARDS.approve, cvc: '12' }, now).field, 'cvc');
 });
 
-test('the mock API keeps the real API shapes and error codes', async () => {
-  const { events, count } = await listEvents({ sort: 'price' });
-  assert.equal(count, events.length);
-  assert.deepEqual(Object.keys(events[0]).sort(), ['city', 'id', 'minPriceCents', 'seatsLeft', 'startsAt', 'status', 'tierCount', 'title', 'venue']);
-  const event = await getEvent('evt-lagos-tech');
-  const vip = event.tiers.find((t) => t.name === 'VIP');
-  await assert.rejects(createBooking({ tierId: vip.id, quantity: 1 }), (e) => e.code === 'SOLD_OUT' && e.status === 409);
-  await assert.rejects(createBooking({ tierId: vip.id, quantity: 11 }), (e) => e.code === 'VALIDATION');
-  const booking = await createBooking({ tierId: event.tiers[0].id, quantity: 2 });
-  assert.equal(booking.status, 'pending');
-  await assert.rejects(pay(booking.reference, { paymentToken: 'tok_declined' }), (e) => e.code === 'PAYMENT_DECLINED');
-  assert.equal((await pay(booking.reference, { paymentToken: 'tok_ok' })).status, 'paid');
-  await assert.rejects(pay(booking.reference, { paymentToken: 'tok_ok' }), (e) => e.code === 'INVALID_TRANSITION');
+test('safeNext only allows same-site paths after login (no open redirect)', () => {
+  assert.equal(safeNext('/tickets.html?x=1'), '/tickets.html?x=1');
+  for (const bad of ['https://evil.example', '//evil.example', '/\\evil.example', 'javascript:alert(1)', null]) {
+    assert.equal(safeNext(bad, '/'), '/', String(bad));
+  }
+});
+
+test('Lagos time in a datetime-local input round-trips to the same instant', () => {
+  assert.equal(toLagosInput('2027-01-16T16:00:00.000Z'), '2027-01-16T17:00');
+  assert.equal(new Date(fromLagosInput('2027-01-16T17:00')).toISOString(), '2027-01-16T16:00:00.000Z');
 });
 
 test('no page script uses innerHTML or calls fetch directly', async () => {
@@ -62,5 +60,6 @@ test('no page script uses innerHTML or calls fetch directly', async () => {
     const source = await readFile(new URL(name, dir), 'utf8');
     assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML/, name);
     assert.doesNotMatch(source, /\bfetch\(/, name);
+    assert.doesNotMatch(source, /localStorage/, `${name}: only session.js touches storage`);
   }
 });

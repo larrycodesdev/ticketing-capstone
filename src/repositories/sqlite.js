@@ -1,5 +1,5 @@
 /**
- * SQLite repository: the same methods as memory.js, so the services do not change.
+ * SQLite repository. (Build 4's memory.js had the same methods; it was removed in Build 7.)
  * Data access only. Every query uses ? placeholders: values are never joined into SQL.
  */
 const eventRow = (r) => r && ({
@@ -15,6 +15,15 @@ const bookingRow = (r) => r && ({
   createdAt: r.created_at, holdExpiresAt: r.hold_expires_at, paidAt: r.paid_at, cancelledAt: r.cancelled_at, chargeId: r.charge_id,
 });
 
+const userRow = (r) => r && ({
+  id: r.id, email: r.email, name: r.name, role: r.role, passwordHash: r.password_hash, createdAt: r.created_at,
+});
+/** A booking with the event and tier names, for "my tickets" and organizer lists. */
+const bookingDetailRow = (r) => r && ({
+  ...bookingRow(r), eventTitle: r.event_title, eventStartsAt: r.event_starts_at, eventCity: r.event_city,
+  eventVenue: r.event_venue, tierName: r.tier_name, attendeeEmail: r.attendee_email,
+});
+
 const EVENT_COLUMNS = { status: 'status', title: 'title', city: 'city', venue: 'venue', startsAt: 'starts_at' };
 const BOOKING_COLUMNS = { status: 'status', paidAt: 'paid_at', cancelledAt: 'cancelled_at', chargeId: 'charge_id' };
 
@@ -26,8 +35,18 @@ function setClause(changes, columns) {
 }
 
 export function createSqliteRepository(db) {
+  const BOOKING_DETAIL = `SELECT b.*, e.title AS event_title, e.starts_at AS event_starts_at, e.city AS event_city,
+      e.venue AS event_venue, t.name AS tier_name, u.email AS attendee_email
+    FROM bookings b JOIN events e ON e.id = b.event_id JOIN ticket_tiers t ON t.id = b.tier_id JOIN users u ON u.id = b.attendee_id`;
+
   const q = {
-    ensureUser: db.prepare('INSERT OR IGNORE INTO users (id, created_at) VALUES (?, ?)'),
+    insertUser: db.prepare('INSERT INTO users (id, email, name, role, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)'),
+    getUser: db.prepare('SELECT * FROM users WHERE id = ?'),
+    getUserByEmail: db.prepare('SELECT * FROM users WHERE email = ?'),
+    listEventsByOrganizer: db.prepare('SELECT * FROM events WHERE organizer_id = ? ORDER BY starts_at'),
+    listBookingsByAttendee: db.prepare(`${BOOKING_DETAIL} WHERE b.attendee_id = ? ORDER BY b.created_at DESC`),
+    listBookingsByEvent: db.prepare(`${BOOKING_DETAIL} WHERE b.event_id = ? ORDER BY b.created_at DESC`),
+    getBookingDetail: db.prepare(`${BOOKING_DETAIL} WHERE b.reference = ?`),
     insertEvent: db.prepare(`INSERT INTO events (id, organizer_id, title, city, venue, starts_at, status, created_at)
                              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
     getEvent: db.prepare('SELECT * FROM events WHERE id = ?'),
@@ -49,14 +68,22 @@ export function createSqliteRepository(db) {
     countBookingsByTier: db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(quantity), 0) AS seats FROM bookings WHERE tier_id = ? AND status <> 'cancelled'"),
   };
 
-  /** Until Build 7 there is no signup, so make a bare user row the first time an id is seen. */
-  const ensureUser = (id) => q.ensureUser.run(id, new Date().toISOString());
-
   return {
     db,
 
+    // Users
+    async insertUser(u) {
+      q.insertUser.run(u.id, u.email, u.name ?? null, u.role, u.passwordHash, u.createdAt);
+      return userRow(q.getUser.get(u.id));
+    },
+    async getUser(id) {
+      return userRow(q.getUser.get(id)) ?? null;
+    },
+    async getUserByEmail(email) {
+      return userRow(q.getUserByEmail.get(email)) ?? null;
+    },
+
     async insertEvent(e) {
-      ensureUser(e.organizerId);
       q.insertEvent.run(e.id, e.organizerId, e.title, e.city, e.venue, e.startsAt, e.status, e.createdAt);
       return eventRow(q.getEvent.get(e.id));
     },
@@ -70,6 +97,9 @@ export function createSqliteRepository(db) {
     },
     async listEvents({ status } = {}) {
       return (status === undefined ? q.listEvents.all() : q.listEventsByStatus.all(status)).map(eventRow);
+    },
+    async listEventsByOrganizer(organizerId) {
+      return q.listEventsByOrganizer.all(organizerId).map(eventRow);
     },
 
     async insertTier(t) {
@@ -97,13 +127,21 @@ export function createSqliteRepository(db) {
     },
 
     async insertBooking(b) {
-      ensureUser(b.attendeeId);
       q.insertBooking.run(b.id, b.reference, b.eventId, b.tierId, b.attendeeId, b.quantity, b.unitPriceCents,
         b.totalCents, b.status, b.createdAt, b.holdExpiresAt, b.paidAt, b.cancelledAt, b.chargeId);
       return bookingRow(q.getBooking.get(b.id));
     },
     async getBookingByReference(reference) {
       return bookingRow(q.getBookingByReference.get(reference)) ?? null;
+    },
+    async getBookingDetail(reference) {
+      return bookingDetailRow(q.getBookingDetail.get(reference)) ?? null;
+    },
+    async listBookingsByAttendee(attendeeId) {
+      return q.listBookingsByAttendee.all(attendeeId).map(bookingDetailRow);
+    },
+    async listBookingsByEvent(eventId) {
+      return q.listBookingsByEvent.all(eventId).map(bookingDetailRow);
     },
     async updateBooking(id, changes) {
       const { sql, values } = setClause(changes, BOOKING_COLUMNS);

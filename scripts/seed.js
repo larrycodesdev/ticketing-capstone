@@ -4,8 +4,14 @@ import { loadConfig } from '../src/config.js';
 import { openDatabase } from '../src/db/connection.js';
 import { createSqliteRepository } from '../src/repositories/sqlite.js';
 import { createEventService } from '../src/services/eventService.js';
+import { createAuthService } from '../src/services/authService.js';
 
-const ORGANIZER = 'seed-organizer';
+// Demo accounts for a local database only. example.com is reserved for examples, so these can never be real people.
+const ACCOUNTS = [
+  { email: 'organizer@example.com', password: 'organizer-demo', role: 'organizer', name: 'Demo Organizer' },
+  { email: 'attendee@example.com', password: 'attendee-demo', role: 'attendee', name: 'Demo Attendee' },
+  { email: 'staff@example.com', password: 'staff-demo-1', role: 'staff', name: 'Demo Staff' },
+];
 const EVENTS = [
   { title: 'Lagos Tech Meetup', city: 'Lagos', venue: 'Landmark Centre', startsAt: '2027-01-16T17:00:00+01:00',
     tiers: [{ name: 'General', priceCents: 500_000, capacity: 200 }, { name: 'VIP', priceCents: 1_500_000, capacity: 20 }] },
@@ -19,20 +25,26 @@ const EVENTS = [
     tiers: [{ name: 'Entry', priceCents: 200_000, capacity: 300 }, { name: 'Last seat', priceCents: 100_000, capacity: 1 }] },
 ];
 
-const { databasePath } = loadConfig();
+const { databasePath, authSecret } = loadConfig(process.env, { warn() {} });
 const db = openDatabase(databasePath);
 const repo = createSqliteRepository(db);
 const events = createEventService({ repo });
+const auth = createAuthService({ repo, secret: authSecret });
 
 if ((await repo.listEvents()).length > 0) {
   console.log(`${databasePath} already has events; nothing to do. Delete the data/ folder to start again.`);
 } else {
+  const users = {};
+  for (const account of ACCOUNTS) users[account.role] = (await auth.signup(account)).user;
+  const organizerId = users.organizer.id;
   for (const { tiers, ...input } of EVENTS) {
-    const event = await events.createEvent(ORGANIZER, input);
-    for (const tier of tiers) await events.addTier(ORGANIZER, event.id, tier);
-    await events.publish(ORGANIZER, event.id);
+    const event = await events.createEvent(organizerId, input);
+    for (const tier of tiers) await events.addTier(organizerId, event.id, tier);
+    await events.publish(organizerId, event.id);
     console.log(`Added ${event.title} (${tiers.length} tier${tiers.length > 1 ? 's' : ''})`);
   }
   console.log(`Seeded ${EVENTS.length} published events into ${databasePath}`);
+  console.log('\nDemo accounts (local only):');
+  for (const a of ACCOUNTS) console.log(`  ${a.role.padEnd(9)} ${a.email}  password: ${a.password}`);
 }
 db.close();

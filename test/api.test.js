@@ -1,25 +1,38 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/app.js';
-import { openDatabase } from '../src/db/connection.js';
-import { createSqliteRepository } from '../src/repositories/sqlite.js';
 import { listen, quietLogger } from './helpers.js';
 
 let api;
 let app;
 
 beforeEach(async () => {
-  app = buildServer({ repo: createSqliteRepository(openDatabase(':memory:')), logger: quietLogger() });
+  app = buildServer({ logger: quietLogger() });
   const running = await listen(app.server);
   api = makeClient(running.base);
   api.close = running.close;
 });
 afterEach(() => api.close());
 
+/**
+ * `user: 'ada'` signs up ada@test.local once and sends her token from then on.
+ * Names starting with "org" are organizers; everyone else is an attendee.
+ */
 function makeClient(base) {
+  const tokens = new Map();
+  async function tokenFor(user) {
+    if (!tokens.has(user)) {
+      const res = await fetch(`${base}/api/auth/signup`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: `${user}@test.local`, password: 'correct horse', role: user.startsWith('org') ? 'organizer' : 'attendee' }),
+      });
+      tokens.set(user, (await res.json()).token);
+    }
+    return tokens.get(user);
+  }
   const call = async (method, path, { user, body } = {}) => {
     const headers = {};
-    if (user) headers['x-user-id'] = user;
+    if (user) headers.authorization = `Bearer ${await tokenFor(user)}`;
     if (body !== undefined) headers['content-type'] = 'application/json';
     const res = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await res.text();
@@ -58,7 +71,7 @@ describe('S02/S03/S04 through the API', () => {
     assert.equal((await app.repo.listEvents()).length, 0);
   });
 
-  test('no x-user-id header: 401 UNAUTHENTICATED', async () => {
+  test('no token: 401 UNAUTHENTICATED', async () => {
     assertError(await api.post('/api/events', { body: EVENT }), 401, 'UNAUTHENTICATED');
   });
 
@@ -189,7 +202,7 @@ describe('S07: pay for a booking (mock payment)', () => {
   });
 });
 
-describe('cancel (unpaid only in Build 4)', () => {
+describe('cancel (unpaid only until Build 8)', () => {
   test('cancelling releases the seats once; a second cancel is 409', async () => {
     const { tierId } = await publishedEvent({ capacity: 3 });
     const booking = (await api.post('/api/bookings', { user: 'ada', body: { tierId, quantity: 2 } })).body;

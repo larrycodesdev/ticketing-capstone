@@ -5,10 +5,12 @@ import { createSqliteRepository } from '../src/repositories/sqlite.js';
 import { createEventService } from '../src/services/eventService.js';
 import { createBookingService } from '../src/services/bookingService.js';
 import { buildServer } from '../src/app.js';
-import { listen, quietLogger } from './helpers.js';
+import { listen, quietLogger, addUser } from './helpers.js';
 
 async function lastSeat({ capacity = 10, seatsLeft = 1 } = {}) {
   const repo = createSqliteRepository(openDatabase(':memory:'));
+  await addUser(repo, 'org', 'organizer');
+  for (const id of ['ada', ...Array.from({ length: 50 }, (_, i) => `attendee-${i}`), ...Array.from({ length: 40 }, (_, i) => `a-${i}`)]) await addUser(repo, id);
   const events = createEventService({ repo });
   const event = await events.createEvent('org', { title: 'Showdown', city: 'Lagos', startsAt: '2027-01-01T20:00:00Z' });
   const tier = await events.addTier('org', event.id, { name: 'General', priceCents: 100_000, capacity });
@@ -41,18 +43,20 @@ describe('S08: the last ticket is sold to only one person', () => {
   });
 
   test('through HTTP: 50 requests at once for 1 seat give one 201 and 49 409 SOLD_OUT', async () => {
-    const repo = createSqliteRepository(openDatabase(':memory:'));
-    const { server } = buildServer({ repo, logger: quietLogger() });
+    const { server } = buildServer({ logger: quietLogger() });
     const { base, close } = await listen(server);
     try {
-      const post = (path, user, body) => fetch(base + path, {
-        method: 'POST', headers: { 'x-user-id': user, 'content-type': 'application/json' }, body: body && JSON.stringify(body),
+      const post = (path, token, body) => fetch(base + path, {
+        method: 'POST', headers: { ...(token && { authorization: `Bearer ${token}` }), 'content-type': 'application/json' }, body: body && JSON.stringify(body),
       });
-      const event = await (await post('/api/events', 'org', { title: 'Showdown', city: 'Lagos', startsAt: '2027-01-01T20:00:00Z' })).json();
-      const tier = await (await post(`/api/events/${event.id}/tiers`, 'org', { name: 'G', priceCents: 100, capacity: 1 })).json();
-      await post(`/api/events/${event.id}/publish`, 'org');
+      const signup = async (email, role) => (await (await post('/api/auth/signup', null, { email, password: 'long enough', role })).json()).token;
+      const org = await signup('org@test.local', 'organizer');
+      const attendees = await Promise.all(Array.from({ length: 50 }, (_, i) => signup(`a${i}@test.local`, 'attendee')));
+      const event = await (await post('/api/events', org, { title: 'Showdown', city: 'Lagos', startsAt: '2027-01-01T20:00:00Z' })).json();
+      const tier = await (await post(`/api/events/${event.id}/tiers`, org, { name: 'G', priceCents: 100, capacity: 1 })).json();
+      await post(`/api/events/${event.id}/publish`, org);
 
-      const responses = await Promise.all(Array.from({ length: 50 }, (_, i) => post('/api/bookings', `a-${i}`, { tierId: tier.id, quantity: 1 })));
+      const responses = await Promise.all(attendees.map((token) => post('/api/bookings', token, { tierId: tier.id, quantity: 1 })));
       const statuses = responses.map((r) => r.status);
       assert.equal(statuses.filter((s) => s === 201).length, 1);
       assert.equal(statuses.filter((s) => s === 409).length, 49);

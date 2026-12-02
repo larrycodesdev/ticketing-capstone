@@ -65,8 +65,15 @@ export function createBookingService({ repo, paymentGateway, holdMinutes = 10, n
       }
     },
 
+    /** One booking, with its event and tier names. Someone else's booking is FORBIDDEN (S13). */
     async get(userId, reference) {
-      return loadOwnBooking(userId, reference);
+      const booking = await loadOwnBooking(userId, reference);
+      return repo.getBookingDetail(booking.reference);
+    },
+
+    /** Only the caller's own bookings, newest first. */
+    async listMine(userId) {
+      return repo.listBookingsByAttendee(userId);
     },
 
     /** Pending -> paid. A declined card leaves it pending, so the attendee can try again. */

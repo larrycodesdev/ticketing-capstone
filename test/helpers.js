@@ -13,3 +13,8 @@ export function quietLogger() {
   const errors = [];
   return { errors, error: (e) => errors.push(e), log() {}, warn() {}, info() {} };
 }
+
+/** Insert a user straight into the repository (no password), for tests that do not log in. */
+export async function addUser(repo, id, role = 'attendee') {
+  return repo.insertUser({ id, email: `${id}@test.local`, role, passwordHash: null, createdAt: new Date().toISOString() });
+}

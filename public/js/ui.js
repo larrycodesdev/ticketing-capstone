@@ -69,3 +69,19 @@ export function showMessage(region, text, kind = 'error') {
   region.textContent = text;
   region.hidden = !text;
 }
+
+/** An ISO time -> the value for <input type="datetime-local">, in Lagos time (UTC+1, no daylight saving). */
+export function toLagosInput(iso) {
+  return new Date(new Date(iso).getTime() + 60 * 60 * 1000).toISOString().slice(0, 16);
+}
+
+/** <input type="datetime-local"> value, read as Lagos time -> an ISO string with its offset. */
+export function fromLagosInput(value) {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) ? `${value}:00+01:00` : value;
+}
+
+/** Show a status as a small tag. */
+export function statusTag(status) {
+  const labels = { pending: 'Awaiting payment', paid: 'Paid', cancelled: 'Cancelled', refunded: 'Refunded', checked_in: 'Checked in', draft: 'Draft', published: 'On sale' };
+  return el('span', { class: `tag tag-${status}`, text: labels[status] ?? status });
+}

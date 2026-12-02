@@ -5,6 +5,7 @@
 import { DomainError, ErrorCode } from '../domain/errors.js';
 import { newId } from '../domain/ids.js';
 import { parseEventInput, parseTierInput, seatsLeft } from '../domain/rules.js';
+import { requireText, optionalText, requireIsoDate } from '../domain/validation.js';
 import { searchEvents, toEventSummary } from '../domain/eventSearch.js';
 
 export const EventStatus = Object.freeze({ DRAFT: 'draft', PUBLISHED: 'published' });
@@ -40,6 +41,32 @@ export function createEventService({ repo, now = () => new Date() }) {
       const event = await loadOwnedEvent(organizerId, eventId);
       const tier = { id: newId(), eventId: event.id, ...parseTierInput(input), sold: 0 };
       return tierView(await repo.insertTier(tier));
+    },
+
+    /** Edit title, city, venue or date. Only the fields sent are changed. */
+    async updateEvent(organizerId, eventId, input = {}) {
+      const event = await loadOwnedEvent(organizerId, eventId);
+      const changes = {};
+      if (input.title !== undefined) changes.title = requireText(input.title, 'title');
+      if (input.city !== undefined) changes.city = requireText(input.city, 'city', { maxLength: 100 });
+      if (input.venue !== undefined) changes.venue = optionalText(input.venue, 'venue');
+      if (input.startsAt !== undefined) changes.startsAt = requireIsoDate(input.startsAt, 'startsAt');
+      if (Object.keys(changes).length === 0) {
+        throw new DomainError(ErrorCode.VALIDATION, 'Send at least one of title, city, venue, startsAt');
+      }
+      return eventView(await repo.updateEvent(event.id, changes), await repo.listTiersByEvent(event.id));
+    },
+
+    /** An organizer's own events, drafts included, with their tiers. */
+    async listMine(organizerId) {
+      const events = await repo.listEventsByOrganizer(organizerId);
+      return Promise.all(events.map(async (e) => eventView(e, await repo.listTiersByEvent(e.id))));
+    },
+
+    /** Bookings for one of the organizer's own events. Another organizer's event is FORBIDDEN. */
+    async listBookings(organizerId, eventId) {
+      const event = await loadOwnedEvent(organizerId, eventId);
+      return repo.listBookingsByEvent(event.id);
     },
 
     async publish(organizerId, eventId) {

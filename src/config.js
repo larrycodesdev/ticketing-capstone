@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { randomBytes } from 'node:crypto';
 
 function wholeNumber(env, name, fallback, { min, max }) {
   const raw = env[name];
@@ -10,9 +11,25 @@ function wholeNumber(env, name, fallback, { min, max }) {
   return value;
 }
 
+/**
+ * The secret that signs login tokens. Required in production. In development a missing
+ * secret gets a random one for this run only (everyone is logged out on restart), with a warning.
+ */
+function secret(env, name, warn) {
+  const value = env[name];
+  if (value) {
+    if (value.length < 32) throw new Error(`${name} must be at least 32 characters`);
+    return value;
+  }
+  if (env.NODE_ENV === 'production') throw new Error(`${name} must be set in production`);
+  warn(`${name} is not set: using a random secret for this run. Copy .env.example to set one.`);
+  return randomBytes(32).toString('hex');
+}
+
 /** Settings come from environment variables, checked once at start-up. */
-export function loadConfig(env = process.env) {
+export function loadConfig(env = process.env, { warn = (message) => console.warn(message) } = {}) {
   return Object.freeze({
+    authSecret: secret(env, 'AUTH_SECRET', warn),
     port: wholeNumber(env, 'PORT', 3000, { min: 0, max: 65535 }),
     // How long an unpaid booking holds its seats.
     holdMinutes: wholeNumber(env, 'HOLD_MINUTES', 10, { min: 1, max: 24 * 60 }),

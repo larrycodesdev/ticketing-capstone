@@ -8,8 +8,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 
+const sql = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+
+// Append only: never edit a migration that has shipped, add a new one.
 const MIGRATIONS = [
-  readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'),
+  sql('./schema.sql'), // Build 5
+  sql('./002-accounts.sql'), // Build 7
 ];
 
 /** @param {string} file a path, or ':memory:' for a throwaway database (tests) */

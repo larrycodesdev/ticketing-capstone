@@ -1,5 +1,6 @@
 // The event list: search, filter by city and price, sort.
 import { listEvents, listCities } from '../api.js';
+import { renderNav } from '../nav.js';
 import { el, mount, formatMoney, nairaToKobo, formatTime, dayOfMonth, shortMonth, showMessage } from '../ui.js';
 
 const form = document.querySelector('#filters');
@@ -72,6 +73,7 @@ form.addEventListener('submit', (event) => {
 form.elements.sort.addEventListener('change', search);
 form.elements.city.addEventListener('change', search);
 
+renderNav();
 const cities = await listCities().catch(() => []);
 form.elements.city.append(...cities.map((city) => el('option', { value: city, text: city })));
 readFiltersFromUrl();

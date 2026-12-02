@@ -1,20 +1,10 @@
 /**
- * Every route the server answers. Handlers only translate HTTP <-> service calls:
- * the rules live in src/services/ and src/domain/.
+ * Every route the server answers. Handlers only translate HTTP <-> service calls and say
+ * who may call them (guards); the rules live in src/services/ and src/domain/.
  */
 import { Router } from './router.js';
 import { DomainError, ErrorCode } from '../domain/errors.js';
-
-/** Until Build 7 the caller names themselves with an x-user-id header. */
-function requireUserId(headers) {
-  const id = headers['x-user-id'];
-  if (typeof id !== 'string' || id.trim() === '') {
-    throw new DomainError(ErrorCode.UNAUTHENTICATED, 'Send an x-user-id header');
-  }
-  return id.trim();
-}
-
-const optionalUserId = (headers) => (typeof headers['x-user-id'] === 'string' && headers['x-user-id'].trim()) || null;
+import { createGuards } from './guards.js';
 
 /** Query strings are text: turn them into the types the search rules expect. */
 export function parseSearchQuery(query) {
@@ -42,47 +32,55 @@ export function parseSearchQuery(query) {
 
 const bodyOf = (body) => (body && typeof body === 'object' && !Array.isArray(body) ? body : {});
 
-export function buildRouter({ eventService, bookingService } = {}) {
+export function buildRouter({ authService, eventService, bookingService } = {}) {
   const router = new Router();
-
   router.get('/health', () => ({ body: { status: 'ok' } }));
-  if (!eventService || !bookingService) return router;
+  if (!authService || !eventService || !bookingService) return router;
 
-  // Events
+  const { requireUser, optionalUser, requireRole } = createGuards(authService);
+  const organizer = (req) => requireRole(req, 'organizer');
+  const attendee = (req) => requireRole(req, 'attendee');
+
+  // Accounts
+  router.post('/api/auth/signup', async ({ body }) => ({ status: 201, body: await authService.signup(bodyOf(body)) }));
+  router.post('/api/auth/login', async ({ body }) => ({ body: await authService.login(bodyOf(body)) }));
+  router.get('/api/auth/me', async (req) => ({ body: { user: await requireUser(req) } }));
+
+  // Public events
   router.get('/api/events', async ({ query }) => {
     const { criteria, sortBy } = parseSearchQuery(query);
     const events = await eventService.search(criteria, sortBy);
     return { body: { events, count: events.length } };
   });
-  router.post('/api/events', async ({ headers, body }) => ({
-    status: 201, body: await eventService.createEvent(requireUserId(headers), bodyOf(body)),
-  }));
-  router.get('/api/events/:id', async ({ params, headers }) => ({
-    body: await eventService.getEvent(params.id, optionalUserId(headers)),
-  }));
-  router.post('/api/events/:id/tiers', async ({ params, headers, body }) => ({
-    status: 201, body: await eventService.addTier(requireUserId(headers), params.id, bodyOf(body)),
-  }));
-  router.post('/api/events/:id/publish', async ({ params, headers }) => ({
-    body: await eventService.publish(requireUserId(headers), params.id),
-  }));
-  router.post('/api/events/:id/unpublish', async ({ params, headers }) => ({
-    body: await eventService.unpublish(requireUserId(headers), params.id),
-  }));
+  router.get('/api/events/:id', async (req) => {
+    const viewer = await optionalUser(req);
+    return { body: await eventService.getEvent(req.params.id, viewer?.id ?? null) };
+  });
 
-  // Bookings
-  router.post('/api/bookings', async ({ headers, body }) => ({
-    status: 201, body: await bookingService.book(requireUserId(headers), bodyOf(body)),
-  }));
-  router.get('/api/bookings/:reference', async ({ params, headers }) => ({
-    body: await bookingService.get(requireUserId(headers), params.reference),
-  }));
-  router.post('/api/bookings/:reference/pay', async ({ params, headers, body }) => ({
-    body: await bookingService.pay(requireUserId(headers), params.reference, bodyOf(body)),
-  }));
-  router.post('/api/bookings/:reference/cancel', async ({ params, headers }) => ({
-    body: await bookingService.cancel(requireUserId(headers), params.reference),
-  }));
+  // Organizer: own events only (the service returns FORBIDDEN for anyone else's)
+  router.post('/api/events', async (req) => ({ status: 201, body: await eventService.createEvent((await organizer(req)).id, bodyOf(req.body)) }));
+  router.patch('/api/events/:id', async (req) => ({ body: await eventService.updateEvent((await organizer(req)).id, req.params.id, bodyOf(req.body)) }));
+  router.post('/api/events/:id/tiers', async (req) => ({ status: 201, body: await eventService.addTier((await organizer(req)).id, req.params.id, bodyOf(req.body)) }));
+  router.post('/api/events/:id/publish', async (req) => ({ body: await eventService.publish((await organizer(req)).id, req.params.id) }));
+  router.post('/api/events/:id/unpublish', async (req) => ({ body: await eventService.unpublish((await organizer(req)).id, req.params.id) }));
+  router.get('/api/organizer/events', async (req) => {
+    const events = await eventService.listMine((await organizer(req)).id);
+    return { body: { events, count: events.length } };
+  });
+  router.get('/api/organizer/events/:id/bookings', async (req) => {
+    const bookings = await eventService.listBookings((await organizer(req)).id, req.params.id);
+    return { body: { bookings, count: bookings.length } };
+  });
+
+  // Attendee: own bookings only
+  router.get('/api/bookings', async (req) => {
+    const bookings = await bookingService.listMine((await attendee(req)).id);
+    return { body: { bookings, count: bookings.length } };
+  });
+  router.post('/api/bookings', async (req) => ({ status: 201, body: await bookingService.book((await attendee(req)).id, bodyOf(req.body)) }));
+  router.get('/api/bookings/:reference', async (req) => ({ body: await bookingService.get((await requireUser(req)).id, req.params.reference) }));
+  router.post('/api/bookings/:reference/pay', async (req) => ({ body: await bookingService.pay((await requireUser(req)).id, req.params.reference, bodyOf(req.body)) }));
+  router.post('/api/bookings/:reference/cancel', async (req) => ({ body: await bookingService.cancel((await requireUser(req)).id, req.params.reference) }));
 
   return router;
 }
