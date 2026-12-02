@@ -1,5 +1,5 @@
 // One event: its tiers, a quantity picker, checkout with a countdown, and mock card payment.
-import { getEvent, getBooking, createBooking, pay } from '../api.js';
+import { getEvent, getBooking, createBooking, pay, joinWaitlist, listMyWaitlist } from '../api.js';
 import { currentUser, goToLogin } from '../session.js';
 import { tokenizeCard, TEST_CARDS } from '../payments.js';
 import { renderNav } from '../nav.js';
@@ -14,34 +14,43 @@ const eventId = params.get('id');
 const resumeReference = params.get('booking');
 
 let countdownTimer = null;
+let myWaitlist = new Map(); // tierId -> my waitlist entry
 
 function tierStub(event, tier) {
   const soldOut = tier.seatsLeft === 0;
-  const most = Math.min(MAX_PER_BOOKING, tier.seatsLeft);
+  const onList = myWaitlist.get(tier.id);
+  const most = soldOut ? MAX_PER_BOOKING : Math.min(MAX_PER_BOOKING, tier.seatsLeft);
   const selectId = `qty-${tier.id}`;
-  const quantity = el('select', { id: selectId, name: 'quantity', disabled: soldOut },
+  const quantity = el('select', { id: selectId, name: 'quantity', disabled: Boolean(onList) },
     Array.from({ length: Math.max(most, 1) }, (_, i) => el('option', { value: String(i + 1), text: String(i + 1) })));
+  const label = onList ? (onList.status === 'offered' ? 'Offer waiting' : `On the waitlist (#${onList.position})`) : soldOut ? 'Join waitlist' : 'Book';
+  const button = el('button', { class: soldOut ? 'button button-secondary' : 'button', type: 'submit', disabled: Boolean(onList), text: label });
 
   const form = el('form', { class: 'stub-action' }, [
     el('div', { class: 'field field-inline' }, [el('label', { for: selectId, text: 'Tickets' }), quantity]),
-    el('button', { class: 'button', type: 'submit', disabled: soldOut, text: soldOut ? 'Sold out' : 'Book' }),
+    button,
   ]);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const user = currentUser();
     if (!user) {
-      goToLogin('Log in or create an account to book tickets.');
+      goToLogin(soldOut ? 'Log in or create an account to join the waitlist.' : 'Log in or create an account to book tickets.');
       return;
     }
     if (user.role !== 'attendee') {
       showMessage(message, `You are logged in as ${user.role === 'organizer' ? 'an organizer' : 'staff'}. Log in with an attendee account to book tickets.`);
       return;
     }
-    const button = form.querySelector('button');
     button.disabled = true;
-    button.textContent = 'Holding seats…';
+    button.textContent = soldOut ? 'Joining…' : 'Holding seats…';
     showMessage(message, '');
     try {
+      if (soldOut) {
+        const entry = await joinWaitlist({ tierId: tier.id, quantity: Number(quantity.value) });
+        showMessage(message, `You are number ${entry.position} on the waitlist for ${tier.name}. If seats free up, they are held for you and you will find the offer under My tickets.`, 'ok');
+        await load();
+        return;
+      }
       const booking = await createBooking({ tierId: tier.id, quantity: Number(quantity.value) });
       showCheckout(event, tier, booking);
     } catch (error) {
@@ -52,8 +61,8 @@ function tierStub(event, tier) {
       showMessage(message, error.code === 'SOLD_OUT' ? `Sorry: ${error.message}. Try fewer tickets or another ticket type.` : error.message);
       await load(); // refresh the seat counts
     } finally {
-      button.disabled = soldOut;
-      button.textContent = soldOut ? 'Sold out' : 'Book';
+      button.disabled = Boolean(onList);
+      button.textContent = label;
     }
   });
 
@@ -140,10 +149,11 @@ function showCheckout(event, tier, booking) {
       clearInterval(countdownTimer);
       showConfirmation(event, tier, paid);
     } catch (error) {
+      const expired = error.code === 'BOOKING_EXPIRED';
       showMessage(errorBox, error.code === 'PAYMENT_DECLINED'
         ? 'Your card was declined. Nothing was charged. Try another card.'
-        : error.message);
-      payButton.disabled = Date.now() >= holdEnds;
+        : expired ? 'Your hold ended before payment went through, so the seats were released. Nothing was charged.' : error.message);
+      payButton.disabled = expired || Date.now() >= holdEnds;
       payButton.textContent = `Pay ${formatMoney(booking.totalCents)}`;
     }
   });
@@ -194,7 +204,12 @@ async function load() {
   }
   eventBox.setAttribute('aria-busy', 'true');
   try {
-    const event = await getEvent(eventId);
+    const user = currentUser();
+    const [event, waitlist] = await Promise.all([
+      getEvent(eventId),
+      user?.role === 'attendee' ? listMyWaitlist().catch(() => ({ entries: [] })) : { entries: [] },
+    ]);
+    myWaitlist = new Map(waitlist.entries.map((entry) => [entry.tierId, entry]));
     renderEvent(event);
     if (resumeReference && currentUser()) {
       const booking = await getBooking(resumeReference);

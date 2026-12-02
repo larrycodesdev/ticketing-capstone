@@ -77,3 +77,10 @@ export const addTier = (eventId, input) => request('POST', `/api/events/${id(eve
 export const publishEvent = (eventId) => request('POST', `/api/events/${id(eventId)}/publish`);
 export const unpublishEvent = (eventId) => request('POST', `/api/events/${id(eventId)}/unpublish`);
 export const listEventBookings = (eventId) => request('GET', `/api/organizer/events/${id(eventId)}/bookings`);
+
+// Build 8: refunds and the waitlist
+export const quoteCancel = (reference) => request('GET', `/api/bookings/${ref(reference)}/cancel-quote`);
+export const listMyWaitlist = () => request('GET', '/api/waitlist');
+export const joinWaitlist = ({ tierId, quantity }) => request('POST', '/api/waitlist', { tierId, quantity });
+export const acceptOffer = (entryId) => request('POST', `/api/waitlist/${id(entryId)}/accept`);
+export const leaveWaitlist = (entryId) => request('POST', `/api/waitlist/${id(entryId)}/leave`);

@@ -14,6 +14,7 @@ const sql = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const MIGRATIONS = [
   sql('./schema.sql'), // Build 5
   sql('./002-accounts.sql'), // Build 7
+  sql('./003-refunds-waitlist.sql'), // Build 8
 ];
 
 /** @param {string} file a path, or ':memory:' for a throwaway database (tests) */

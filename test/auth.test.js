@@ -74,7 +74,7 @@ describe('S01 and S13 through the API', () => {
   let clock = new Date('2026-12-01T12:00:00Z');
 
   before(async () => {
-    const { server } = buildServer({ logger: quietLogger(), authSecret: SECRET, tokenTtlSeconds: 3600, now: () => clock });
+    const { server } = buildServer({ logger: quietLogger(), authSecret: SECRET, tokenTtlSeconds: 3600, clock: { now: () => clock } });
     ({ base, close } = await listen(server));
   });
   after(() => close());

@@ -32,7 +32,7 @@ export function parseSearchQuery(query) {
 
 const bodyOf = (body) => (body && typeof body === 'object' && !Array.isArray(body) ? body : {});
 
-export function buildRouter({ authService, eventService, bookingService } = {}) {
+export function buildRouter({ authService, eventService, bookingService, waitlistService } = {}) {
   const router = new Router();
   router.get('/health', () => ({ body: { status: 'ok' } }));
   if (!authService || !eventService || !bookingService) return router;
@@ -80,7 +80,19 @@ export function buildRouter({ authService, eventService, bookingService } = {}) 
   router.post('/api/bookings', async (req) => ({ status: 201, body: await bookingService.book((await attendee(req)).id, bodyOf(req.body)) }));
   router.get('/api/bookings/:reference', async (req) => ({ body: await bookingService.get((await requireUser(req)).id, req.params.reference) }));
   router.post('/api/bookings/:reference/pay', async (req) => ({ body: await bookingService.pay((await requireUser(req)).id, req.params.reference, bodyOf(req.body)) }));
+  router.get('/api/bookings/:reference/cancel-quote', async (req) => ({ body: await bookingService.quoteCancel((await requireUser(req)).id, req.params.reference) }));
   router.post('/api/bookings/:reference/cancel', async (req) => ({ body: await bookingService.cancel((await requireUser(req)).id, req.params.reference) }));
+
+  // Waitlist (attendee)
+  if (waitlistService) {
+    router.get('/api/waitlist', async (req) => {
+      const entries = await waitlistService.listMine((await attendee(req)).id);
+      return { body: { entries, count: entries.length } };
+    });
+    router.post('/api/waitlist', async (req) => ({ status: 201, body: await waitlistService.join((await attendee(req)).id, bodyOf(req.body)) }));
+    router.post('/api/waitlist/:id/accept', async (req) => ({ status: 201, body: await waitlistService.accept((await attendee(req)).id, req.params.id) }));
+    router.post('/api/waitlist/:id/leave', async (req) => ({ body: await waitlistService.leave((await attendee(req)).id, req.params.id) }));
+  }
 
   return router;
 }

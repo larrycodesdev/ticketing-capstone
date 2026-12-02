@@ -231,3 +231,15 @@ a.button:hover { color: var(--signal-ink); }
   .org-event-head { flex-direction: column; }
   .table { display: block; overflow-x: auto; }
 }
+
+/* Build 8: refunds and the waitlist */
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.button-danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+.button-danger:hover:not(:disabled) { background: #7d1c14; border-color: #7d1c14; }
+.refund-quote { flex-basis: 100%; margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); background: var(--bg-sunk); border-left: 3px solid var(--ink); }
+.waitlist { list-style: none; padding: 0; margin: 0 0 var(--space-5); border-top: 2px solid var(--ink); }
+.waitlist-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px dashed var(--ink-soft); }
+.waitlist-what { flex: 1 1 18rem; margin: 0; font-weight: 600; }
+.waitlist-status { margin: 0; }
+.waitlist-row.is-offered { border-bottom: 2px solid var(--signal); background: var(--ok-bg); padding-inline: var(--space-3); }
+.waitlist-row .countdown-time { color: var(--signal-deep); }

@@ -11,6 +11,9 @@ import { createMockPaymentGateway } from './lib/mockPaymentGateway.js';
 import { createAuthService } from './services/authService.js';
 import { createEventService } from './services/eventService.js';
 import { createBookingService } from './services/bookingService.js';
+import { createWaitlistService } from './services/waitlistService.js';
+import { createSeatService } from './services/seatService.js';
+import { systemClock } from './lib/clock.js';
 
 export function buildServer({
   repo = createSqliteRepository(openDatabase(':memory:')),
@@ -18,13 +21,20 @@ export function buildServer({
   authSecret = randomBytes(32).toString('hex'),
   tokenTtlSeconds,
   holdMinutes = 10,
-  now,
+  offerMinutes = 30,
+  clock = systemClock(),
   publicDir,
   logger,
 } = {}) {
+  const { now } = clock;
   const authService = createAuthService({ repo, secret: authSecret, tokenTtlSeconds, now });
   const eventService = createEventService({ repo, now });
-  const bookingService = createBookingService({ repo, paymentGateway, holdMinutes, now });
-  const router = buildRouter({ authService, eventService, bookingService });
-  return { server: createApp({ router, publicDir, logger }), repo, paymentGateway, authService, eventService, bookingService };
+  const waitlistService = createWaitlistService({ repo, now, offerMinutes, holdMinutes });
+  const seatService = createSeatService({ repo, waitlistService });
+  const bookingService = createBookingService({ repo, paymentGateway, seatService, holdMinutes, now });
+  const router = buildRouter({ authService, eventService, bookingService, waitlistService });
+  return {
+    server: createApp({ router, publicDir, logger }),
+    repo, paymentGateway, clock, authService, eventService, bookingService, waitlistService,
+  };
 }

@@ -106,3 +106,27 @@ For every significant prompt: what I asked, what came back, and what was wrong w
   - The browser test kept dying with "Render process gone". I paused the page through the DevTools debugger (no JavaScript was running), then loaded plain pages in a loop: headless Chrome in this environment loses its renderer after about 8 page loads, whatever the page. A test-tool limit, not an app bug: I split the walkthrough into three shorter runs that share one browser profile. Lesson: when something hangs, find out where before changing code.
   - The full Build 7 path then passed in the browser: an organizer signs up, creates an event, adds a tier and publishes; a logged-out visitor clicks Book, is sent to log in, signs up as an attendee and comes back; books 2, has a card declined, pays; sees the ticket as Paid; and is turned away from the organizer page.
 - **Rules I was unsure about:** whether to let anyone sign up as staff (allowed, as the prompt says; in Build 9 staff can only scan events an organizer assigns them to, so a self-made staff account can do nothing). Tokens are kept in `localStorage`, which any script on the page can read; that is why `innerHTML` is banned and Build 9 adds a Content-Security-Policy. Organizers cannot book tickets with their organizer account.
+
+## Build 8
+
+### Prompt 1: Build 8 prompt (docs/build-8.md)
+- **What I asked:** The Build 8 prompt: a controllable clock, a pure `calculateRefund`, cancel-and-refund with a compare-and-set, `seatService` and `waitlistService` with timed offers, a maintenance job for unpaid holds, the UI (refund amount before confirming, "Join waitlist", offer countdown with Accept), and tests for every boundary.
+- **What came back:**
+  - `src/lib/clock.js`, `src/domain/refundPolicy.js` and migration `003-refunds-waitlist.sql` (refund columns and a `waitlist_entries` table, with a unique index so nobody is in line twice for a tier)
+  - `refund` added to the mock gateway (idempotent like `charge`), the rewritten `bookingService` (`quoteCancel`, `cancel`, `expireHolds`), `seatService`, `waitlistService` and `src/jobs/maintenance.js`
+  - the waitlist routes, the new error codes (`NOT_SOLD_OUT`, `EVENT_STARTED` 409, `BOOKING_EXPIRED`, `OFFER_EXPIRED` 410), the page changes, and three test files
+  - 210 tests pass
+- **What was wrong (or "nothing"), and what I changed:**
+  - **The Build 5 gap is closed.** A booking cancelled or expired while its card was being charged used to keep the money. `pay()` now refunds the charge in full (key `void:<id>`) when it loses the race. There is a test whose gateway cancels the booking mid-charge.
+  - The first waitlist version let a direct booking take freed seats ahead of people already waiting. The waitlist would then be pointless, so booking a tier now returns `SOLD_OUT` while anyone is in line for it.
+  - `pay()` after the hold ended charged the card, then failed. It now checks the hold first, expires the booking itself and returns `BOOKING_EXPIRED` without charging. The maintenance job doesn't have to have run yet.
+  - Mutation checks: changing the boundary `>=` to `>` failed 2 tests. Taking out the compare-and-set on a paid cancel failed "two cancels at the same moment". Making offers not hold seats failed 5 tests. All tests pass again with the rules restored.
+  - Browser check in headless Chrome, in three phases:
+    - Attendee C joins the waitlist for a sold-out 1-seat tier and is shown as number 1.
+    - Attendee B opens My tickets, clicks "Cancel and refund", sees "You will get back ₦15,000 (100%)", and confirms. The booking shows Refunded ₦15,000.
+    - C sees the offer with a 29:50 countdown, clicks Accept, and lands on checkout for that booking.
+- **Debugging exercise:** `docs/debugging-exercise.md` is given out by the instructor and isn't in the repo yet. `docs/debugging-log.md` applies the same method to three real bugs and will take the exercise when it arrives.
+- **Rules I was unsure about:**
+  - When the refund is 0%, the booking becomes `cancelled`, not `refunded`.
+  - An offer for more seats than are free waits until enough seats are free; it does not skip to someone further back. That keeps the line strictly first in, first out.
+  - Offers that lapse are passed on by the maintenance job, or straight away when the person tries to accept.

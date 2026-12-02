@@ -33,6 +33,10 @@ export function loadConfig(env = process.env, { warn = (message) => console.warn
     port: wholeNumber(env, 'PORT', 3000, { min: 0, max: 65535 }),
     // How long an unpaid booking holds its seats.
     holdMinutes: wholeNumber(env, 'HOLD_MINUTES', 10, { min: 1, max: 24 * 60 }),
+    // How long a waitlist offer holds its seats before passing to the next person.
+    offerMinutes: wholeNumber(env, 'OFFER_MINUTES', 30, { min: 1, max: 24 * 60 }),
+    // How often the expiry job runs.
+    maintenanceSeconds: wholeNumber(env, 'MAINTENANCE_SECONDS', 15, { min: 1, max: 3600 }),
     // The SQLite file. Delete the data/ folder to start again.
     databasePath: env.DATABASE_PATH || fileURLToPath(new URL('../data/ticketing.db', import.meta.url)),
     // fileURLToPath, not URL.pathname: the project folder has spaces, which .pathname would leave as %20.

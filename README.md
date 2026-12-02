@@ -59,6 +59,21 @@ Sign up at http://localhost:3000/login.html as an attendee, an organizer or staf
 | Organizer | My events: create, edit, add ticket types, publish, see bookings for their own events |
 | Staff | Check-in (Build 9) |
 
+## Refunds, expiry and the waitlist (Build 8)
+
+| Cancel a paid booking | Refund |
+|---|---|
+| 7 days or more before the start | 100% |
+| 2 days or more | 50% |
+| Under 2 days | 0% (the booking is cancelled, nothing comes back) |
+| After the start | Not allowed (`EVENT_STARTED`) |
+
+An exact boundary gets the better rate. Refunds are rounded down to whole kobo. My tickets shows the refund before you confirm.
+
+- **Unpaid holds** end after `HOLD_MINUTES` (10 by default). A job runs every `MAINTENANCE_SECONDS` to cancel them and release their seats. Paying after the hold ends gives `BOOKING_EXPIRED`.
+- **Waitlist:** when a tier is sold out, "Join waitlist" adds you to the line (`POST /api/waitlist`). When seats free up, they go to the first person in line and are held for `OFFER_MINUTES` (30 by default). That person sees the offer with a countdown under My tickets. If it lapses, the seats go to the next person. While anyone is waiting, direct bookings for that tier get `SOLD_OUT`, so nobody can jump the line.
+- Tests control the time through `src/lib/clock.js`; see `test/refunds.test.js`, `test/expiry.test.js` and `test/waitlist.test.js`. The debugging write-up is in [docs/debugging-log.md](docs/debugging-log.md).
+
 ## Project layout
 
 ```

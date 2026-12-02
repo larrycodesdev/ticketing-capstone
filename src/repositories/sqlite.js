@@ -13,6 +13,13 @@ const bookingRow = (r) => r && ({
   id: r.id, reference: r.reference, eventId: r.event_id, tierId: r.tier_id, attendeeId: r.attendee_id,
   quantity: r.quantity, unitPriceCents: r.unit_price_cents, totalCents: r.total_cents, status: r.status,
   createdAt: r.created_at, holdExpiresAt: r.hold_expires_at, paidAt: r.paid_at, cancelledAt: r.cancelled_at, chargeId: r.charge_id,
+  refundCents: r.refund_cents ?? null, refundId: r.refund_id ?? null, refundedAt: r.refunded_at ?? null, cancelReason: r.cancel_reason ?? null,
+});
+const waitlistRow = (r) => r && ({
+  id: r.id, tierId: r.tier_id, attendeeId: r.attendee_id, quantity: r.quantity, status: r.status, joinedAt: r.joined_at,
+  offeredAt: r.offered_at, offerExpiresAt: r.offer_expires_at, bookingId: r.booking_id,
+  ...(r.position !== undefined && { position: r.position }),
+  ...(r.event_title !== undefined && { eventId: r.event_id, eventTitle: r.event_title, eventStartsAt: r.event_starts_at, tierName: r.tier_name, priceCents: r.price_cents }),
 });
 
 const userRow = (r) => r && ({
@@ -25,7 +32,11 @@ const bookingDetailRow = (r) => r && ({
 });
 
 const EVENT_COLUMNS = { status: 'status', title: 'title', city: 'city', venue: 'venue', startsAt: 'starts_at' };
-const BOOKING_COLUMNS = { status: 'status', paidAt: 'paid_at', cancelledAt: 'cancelled_at', chargeId: 'charge_id' };
+const BOOKING_COLUMNS = {
+  status: 'status', paidAt: 'paid_at', cancelledAt: 'cancelled_at', chargeId: 'charge_id',
+  refundCents: 'refund_cents', refundId: 'refund_id', refundedAt: 'refunded_at', cancelReason: 'cancel_reason',
+};
+const WAITLIST_COLUMNS = { status: 'status', offeredAt: 'offered_at', offerExpiresAt: 'offer_expires_at', bookingId: 'booking_id' };
 
 /** Builds "a = ?, b = ?" from a fixed allow-list of column names, never from user input. */
 function setClause(changes, columns) {
@@ -65,7 +76,21 @@ export function createSqliteRepository(db) {
                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     getBookingByReference: db.prepare('SELECT * FROM bookings WHERE reference = ?'),
     getBooking: db.prepare('SELECT * FROM bookings WHERE id = ?'),
-    countBookingsByTier: db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(quantity), 0) AS seats FROM bookings WHERE tier_id = ? AND status <> 'cancelled'"),
+    listExpiredPending: db.prepare("SELECT * FROM bookings WHERE status = 'pending' AND hold_expires_at <= ? ORDER BY hold_expires_at"),
+    insertWaitlist: db.prepare(`INSERT INTO waitlist_entries (id, tier_id, attendee_id, quantity, status, joined_at, seq)
+                                VALUES (?, ?, ?, ?, 'waiting', ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM waitlist_entries))`),
+    getWaitlist: db.prepare('SELECT * FROM waitlist_entries WHERE id = ?'),
+    activeWaitlist: db.prepare("SELECT * FROM waitlist_entries WHERE tier_id = ? AND attendee_id = ? AND status IN ('waiting', 'offered')"),
+    nextWaiting: db.prepare("SELECT * FROM waitlist_entries WHERE tier_id = ? AND status = 'waiting' ORDER BY seq LIMIT 1"),
+    countWaiting: db.prepare("SELECT COUNT(*) AS n FROM waitlist_entries WHERE tier_id = ? AND status = 'waiting'"),
+    listExpiredOffers: db.prepare("SELECT * FROM waitlist_entries WHERE status = 'offered' AND offer_expires_at <= ? ORDER BY offer_expires_at"),
+    listWaitlistByAttendee: db.prepare(`SELECT w.*, t.event_id, t.name AS tier_name, t.price_cents, e.title AS event_title, e.starts_at AS event_starts_at,
+        CASE WHEN w.status = 'waiting'
+          THEN (SELECT COUNT(*) FROM waitlist_entries a WHERE a.tier_id = w.tier_id AND a.status = 'waiting' AND a.seq <= w.seq)
+        END AS position
+      FROM waitlist_entries w JOIN ticket_tiers t ON t.id = w.tier_id JOIN events e ON e.id = t.event_id
+      WHERE w.attendee_id = ? AND w.status IN ('waiting', 'offered') ORDER BY w.seq`),
+    countBookingsByTier: db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(quantity), 0) AS seats FROM bookings WHERE tier_id = ? AND status IN ('pending', 'paid', 'checked_in')"),
   };
 
   return {
@@ -156,6 +181,42 @@ export function createSqliteRepository(db) {
       const { sql, values } = setClause(changes, BOOKING_COLUMNS);
       const { changes: n } = db.prepare(`UPDATE bookings SET ${sql} WHERE id = ? AND status = ?`).run(...values, id, expectedStatus);
       return n === 1 ? bookingRow(q.getBooking.get(id)) : null;
+    },
+
+    /** Pending bookings whose hold ran out at or before `nowIso`. */
+    async listExpiredPendingBookings(nowIso) {
+      return q.listExpiredPending.all(nowIso).map(bookingRow);
+    },
+
+    // Waitlist
+    async insertWaitlistEntry(w) {
+      q.insertWaitlist.run(w.id, w.tierId, w.attendeeId, w.quantity, w.joinedAt);
+      return waitlistRow(q.getWaitlist.get(w.id));
+    },
+    async getWaitlistEntry(id) {
+      return waitlistRow(q.getWaitlist.get(id)) ?? null;
+    },
+    async getActiveWaitlistEntry(tierId, attendeeId) {
+      return waitlistRow(q.activeWaitlist.get(tierId, attendeeId)) ?? null;
+    },
+    /** The person who has waited longest for this tier, or null. */
+    async nextWaiting(tierId) {
+      return waitlistRow(q.nextWaiting.get(tierId)) ?? null;
+    },
+    async countWaiting(tierId) {
+      return q.countWaiting.get(tierId).n;
+    },
+    /** Compare-and-set, like updateBookingIfStatus. */
+    async updateWaitlistIfStatus(id, expectedStatus, changes) {
+      const { sql, values } = setClause(changes, WAITLIST_COLUMNS);
+      const { changes: n } = db.prepare(`UPDATE waitlist_entries SET ${sql} WHERE id = ? AND status = ?`).run(...values, id, expectedStatus);
+      return n === 1 ? waitlistRow(q.getWaitlist.get(id)) : null;
+    },
+    async listExpiredOffers(nowIso) {
+      return q.listExpiredOffers.all(nowIso).map(waitlistRow);
+    },
+    async listWaitlistByAttendee(attendeeId) {
+      return q.listWaitlistByAttendee.all(attendeeId).map(waitlistRow);
     },
 
     /** For demos and tests: how many live bookings and seats a tier really has. */
