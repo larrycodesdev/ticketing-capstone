@@ -21,11 +21,18 @@ npm start          # Build 3 onwards: http://localhost:3000 (PORT to change it)
 
 There is nothing to `npm install`: the project uses no outside packages.
 
+## The API
+
+`npm start`, then follow [docs/api-examples.md](docs/api-examples.md): every call with `curl`, in the order create, publish, book, pay.
+
 ## Project layout
 
 ```
 src/domain/   plain rules: no I/O, no HTTP
-src/http/     router and HTTP server: translation only
+src/services/ business rules for the API, using domain rules and a repository
+src/repositories/ data access only
+src/lib/      outside services, such as the mock payment gateway
+src/http/     router, routes and HTTP server: translation only
 scripts/      things you run by hand
 public/       the website (static files)
 test/         automated tests (node:test), one per acceptance criterion

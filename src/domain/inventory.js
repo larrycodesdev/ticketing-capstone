@@ -12,10 +12,11 @@ import { DomainError, ErrorCode } from './errors.js';
 import { newId, newReference, normalizeReference } from './ids.js';
 import { Queue } from './waitlistQueue.js';
 import { BookingState, assertTransition } from './bookingStateMachine.js';
-import { requireText, optionalText, requireInteger, requireIsoDate } from './validation.js';
+import { requireText, optionalText } from './validation.js';
+import { parseEventInput, parseTierInput, parseQuantity, seatsLeft, MAX_TICKETS_PER_BOOKING } from './rules.js';
 import { toEventSummary } from './eventSearch.js';
 
-export const MAX_TICKETS_PER_BOOKING = 10;
+export { MAX_TICKETS_PER_BOOKING, seatsLeft };
 
 export const EventStatus = Object.freeze({
   DRAFT: 'draft',
@@ -58,19 +59,11 @@ function getBookingByReferenceOrThrow(store, reference) {
   return store.bookings.get(id);
 }
 
-/** Seats still for sale in a tier. */
-export function seatsLeft(tier) {
-  return tier.capacity - tier.sold;
-}
-
 /** Create an event as a draft. Drafts are hidden from the public list until published. */
-export function createEvent(store, { title, city, venue, startsAt } = {}) {
+export function createEvent(store, input) {
   const event = {
     id: newId(),
-    title: requireText(title, 'title'),
-    city: requireText(city, 'city', { maxLength: 100 }),
-    venue: optionalText(venue, 'venue'),
-    startsAt: requireIsoDate(startsAt, 'startsAt'),
+    ...parseEventInput(input),
     status: EventStatus.DRAFT,
     tierIds: [],
     createdAt: new Date().toISOString(),
@@ -111,14 +104,12 @@ export function listEventSummaries(store, { publishedOnly = true } = {}) {
 }
 
 /** Add a ticket tier. Price is whole cents (0 = free); capacity at least 1. */
-export function addTier(store, eventId, { name, priceCents, capacity } = {}) {
+export function addTier(store, eventId, input) {
   const event = getEventOrThrow(store, eventId);
   const tier = {
     id: newId(),
     eventId: event.id,
-    name: requireText(name, 'name', { maxLength: 100 }),
-    priceCents: requireInteger(priceCents, 'priceCents', { min: 0 }),
-    capacity: requireInteger(capacity, 'capacity', { min: 1, max: 1_000_000 }),
+    ...parseTierInput(input),
     sold: 0,
   };
   store.tiers.set(tier.id, tier);
@@ -143,7 +134,7 @@ export function bookTickets(store, { tierId, attendeeId, attendeeName, quantity 
   }
   const who = requireText(attendeeId, 'attendeeId', { maxLength: 100 });
   const name = optionalText(attendeeName, 'attendeeName', { maxLength: 100 }) ?? who;
-  requireInteger(quantity, 'quantity', { min: 1, max: MAX_TICKETS_PER_BOOKING });
+  parseQuantity(quantity);
 
   const left = seatsLeft(tier);
   if (quantity > left) {

@@ -1,10 +1,9 @@
 // Start the web server: npm start
 import { loadConfig } from './config.js';
-import { createApp } from './http/app.js';
-import { buildRouter } from './http/routes.js';
+import { buildServer } from './app.js';
 
 const config = loadConfig();
-const server = createApp({ router: buildRouter(), publicDir: config.publicDir });
+const { server } = buildServer({ publicDir: config.publicDir, holdMinutes: config.holdMinutes });
 
 server.listen(config.port, () => {
   console.log(`Ticketing server on http://localhost:${server.address().port}`);
