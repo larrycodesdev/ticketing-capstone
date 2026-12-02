@@ -12,8 +12,14 @@ import { DomainError, ErrorCode } from './errors.js';
 import { newId, newReference, normalizeReference } from './ids.js';
 import { Queue } from './waitlistQueue.js';
 import { requireText, optionalText, requireInteger, requireIsoDate } from './validation.js';
+import { toEventSummary } from './eventSearch.js';
 
 export const MAX_TICKETS_PER_BOOKING = 10;
+
+export const EventStatus = Object.freeze({
+  DRAFT: 'draft',
+  PUBLISHED: 'published',
+});
 
 export const BookingStatus = Object.freeze({
   PENDING: 'pending',
@@ -60,7 +66,7 @@ export function seatsLeft(tier) {
   return tier.capacity - tier.sold;
 }
 
-/** Create an event as a draft. Publishing arrives in Build 2. */
+/** Create an event as a draft. Drafts are hidden from the public list until published. */
 export function createEvent(store, { title, city, venue, startsAt } = {}) {
   const event = {
     id: newId(),
@@ -68,7 +74,7 @@ export function createEvent(store, { title, city, venue, startsAt } = {}) {
     city: requireText(city, 'city', { maxLength: 100 }),
     venue: optionalText(venue, 'venue'),
     startsAt: requireIsoDate(startsAt, 'startsAt'),
-    status: 'draft',
+    status: EventStatus.DRAFT,
     tierIds: [],
     createdAt: new Date().toISOString(),
   };
@@ -78,6 +84,33 @@ export function createEvent(store, { title, city, venue, startsAt } = {}) {
 
 export function getEvent(store, eventId) {
   return copyEvent(getEventOrThrow(store, eventId));
+}
+
+/** Make an event public. An event with no ticket tiers cannot be published. */
+export function publishEvent(store, eventId) {
+  const event = getEventOrThrow(store, eventId);
+  if (event.tierIds.length === 0) {
+    throw new DomainError(ErrorCode.INVALID_STATE, 'Add at least one ticket tier before publishing');
+  }
+  event.status = EventStatus.PUBLISHED;
+  return copyEvent(event);
+}
+
+/** Hide an event again. Bookings already made are kept. */
+export function unpublishEvent(store, eventId) {
+  const event = getEventOrThrow(store, eventId);
+  event.status = EventStatus.DRAFT;
+  return copyEvent(event);
+}
+
+/** Summaries for search. The public list (the default) leaves drafts out. */
+export function listEventSummaries(store, { publishedOnly = true } = {}) {
+  const summaries = [];
+  for (const event of store.events.values()) {
+    if (publishedOnly && event.status !== EventStatus.PUBLISHED) continue;
+    summaries.push(toEventSummary(event, event.tierIds.map((id) => store.tiers.get(id))));
+  }
+  return summaries;
 }
 
 /** Add a ticket tier. Price is whole cents (0 = free); capacity at least 1. */
@@ -102,12 +135,15 @@ export function getTier(store, tierId) {
 }
 
 /**
- * Book 1 to 10 tickets from one tier. Creates a pending booking (payment is Build 4).
+ * Book 1 to 10 tickets from one tier of a published event. Creates a pending booking (payment is Build 4).
  * Not enough seats -> SOLD_OUT and nothing changes.
  */
 export function bookTickets(store, { tierId, attendeeId, attendeeName, quantity } = {}) {
   // 1. Check everything.
   const tier = getTierOrThrow(store, tierId);
+  if (store.events.get(tier.eventId).status !== EventStatus.PUBLISHED) {
+    throw new DomainError(ErrorCode.INVALID_STATE, 'This event is not on sale');
+  }
   const who = requireText(attendeeId, 'attendeeId', { maxLength: 100 });
   const name = optionalText(attendeeName, 'attendeeName', { maxLength: 100 }) ?? who;
   requireInteger(quantity, 'quantity', { min: 1, max: MAX_TICKETS_PER_BOOKING });

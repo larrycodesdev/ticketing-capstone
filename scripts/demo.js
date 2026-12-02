@@ -1,7 +1,7 @@
 // The whole Build 1 story, in the terminal. Run: npm run demo
 import { DomainError } from '../src/domain/errors.js';
 import {
-  createStore, createEvent, addTier, getTier, bookTickets, cancelBooking,
+  createStore, createEvent, addTier, publishEvent, getTier, bookTickets, cancelBooking,
   findBookingByReference, joinWaitlist, listWaitlist,
 } from '../src/domain/inventory.js';
 
@@ -21,12 +21,13 @@ function expectRefusal(action) {
 
 const store = createStore();
 
-step(1, 'An organizer creates an event with a small tier');
+step(1, 'An organizer creates an event with a small tier and publishes it');
 const event = createEvent(store, {
   title: 'Lagos Tech Meetup', city: 'Lagos', venue: 'Landmark Centre', startsAt: '2026-12-12T17:00:00+01:00',
 });
 const tier = addTier(store, event.id, { name: 'General', priceCents: 500_000, capacity: 3 });
-console.log(`   ${event.title}, ${event.city}: ${tier.name} at ${naira(tier.priceCents)}, ${tier.capacity} seats`);
+publishEvent(store, event.id);
+console.log(`   ${event.title}, ${event.city}: ${tier.name} at ${naira(tier.priceCents)}, ${tier.capacity} seats (published)`);
 
 step(2, 'Ada books 2 of 3 seats');
 const ada = bookTickets(store, { tierId: tier.id, attendeeId: 'ada', attendeeName: 'Ada', quantity: 2 });

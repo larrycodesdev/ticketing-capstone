@@ -15,6 +15,7 @@ A full-stack ticketing platform built over nine Build sessions, in plain JavaScr
 node --version     # v22.13.0 or higher
 npm run demo       # Build 1: the booking story in the terminal
 npm run benchmark  # Build 1: Map.get versus Array.find
+npm test           # Build 2 onwards: every automated test
 ```
 
 There is nothing to `npm install`: the project uses no outside packages.
@@ -24,6 +25,7 @@ There is nothing to `npm install`: the project uses no outside packages.
 ```
 src/domain/   plain rules: no I/O, no HTTP
 scripts/      things you run by hand
+test/         automated tests (node:test), one per acceptance criterion
 docs/         milestones, user stories and the AI log
 ```
 
