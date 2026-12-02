@@ -118,8 +118,8 @@ For every significant prompt: what I asked, what came back, and what was wrong w
   - 210 tests pass
 - **What was wrong (or "nothing"), and what I changed:**
   - **The Build 5 gap is closed.** A booking cancelled or expired while its card was being charged used to keep the money. `pay()` now refunds the charge in full (key `void:<id>`) when it loses the race. There is a test whose gateway cancels the booking mid-charge.
-  - The first waitlist version let a direct booking take freed seats ahead of people already waiting. The waitlist would then be pointless, so booking a tier now returns `SOLD_OUT` while anyone is in line for it.
-  - `pay()` after the hold ended charged the card, then failed. It now checks the hold first, expires the booking itself and returns `BOOKING_EXPIRED` without charging. The maintenance job doesn't have to have run yet.
+  - A gap the prompt doesn't cover: freed seats could be booked directly by someone not in line, ahead of the people waiting. I made booking a tier return `SOLD_OUT` while anyone is in line for it, so the waitlist means something.
+  - Another gap: the maintenance job runs every few seconds, so a hold can have ended without the job having cancelled it yet. `pay()` checks the hold itself first, expires the booking and returns `BOOKING_EXPIRED` without charging the card.
   - Mutation checks: changing the boundary `>=` to `>` failed 2 tests. Taking out the compare-and-set on a paid cancel failed "two cancels at the same moment". Making offers not hold seats failed 5 tests. All tests pass again with the rules restored.
   - Browser check in headless Chrome, in three phases:
     - Attendee C joins the waitlist for a sold-out 1-seat tier and is shown as number 1.
