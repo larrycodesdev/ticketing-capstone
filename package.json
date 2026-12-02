@@ -8,9 +8,11 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "start": "node src/server.js",
-    "test": "node --test",
+    "test": "node --disable-warning=ExperimentalWarning --test",
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
     "demo": "node scripts/demo.js",
-    "benchmark": "node scripts/benchmark-lookup.js"
+    "benchmark": "node scripts/benchmark-lookup.js",
+    "seed": "node --disable-warning=ExperimentalWarning scripts/seed.js",
+    "oversell": "node --disable-warning=ExperimentalWarning scripts/oversell-demo.js"
   }
 }

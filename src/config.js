@@ -16,6 +16,8 @@ export function loadConfig(env = process.env) {
     port: wholeNumber(env, 'PORT', 3000, { min: 0, max: 65535 }),
     // How long an unpaid booking holds its seats.
     holdMinutes: wholeNumber(env, 'HOLD_MINUTES', 10, { min: 1, max: 24 * 60 }),
+    // The SQLite file. Delete the data/ folder to start again.
+    databasePath: env.DATABASE_PATH || fileURLToPath(new URL('../data/ticketing.db', import.meta.url)),
     // fileURLToPath, not URL.pathname: the project folder has spaces, which .pathname would leave as %20.
     publicDir: fileURLToPath(new URL('../public/', import.meta.url)),
   });
