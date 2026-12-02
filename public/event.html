@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Event · Box Office</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/pages/event.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="/">Box Office</a>
+      <nav aria-label="Main" id="nav"></nav>
+    </div>
+  </header>
+
+  <main class="wrap" id="main">
+    <p><a class="back" href="/">All events</a></p>
+    <p class="notice" id="message" role="alert" hidden></p>
+    <div id="event" aria-busy="true"><p class="loading">Loading the event…</p></div>
+    <section id="checkout" class="checkout" hidden aria-labelledby="checkout-title"></section>
+  </main>
+</body>
+</html>

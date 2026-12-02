@@ -1,0 +1,188 @@
+// One event: its tiers, a quantity picker, checkout with a countdown, and mock card payment.
+import { getEvent, createBooking, pay } from '../api.js';
+import { tokenizeCard, TEST_CARDS } from '../payments.js';
+import { el, mount, formatMoney, formatDate, formatTime, formatCountdown, showMessage } from '../ui.js';
+
+const MAX_PER_BOOKING = 10;
+const eventBox = document.querySelector('#event');
+const checkout = document.querySelector('#checkout');
+const message = document.querySelector('#message');
+const eventId = new URLSearchParams(location.search).get('id');
+
+let countdownTimer = null;
+
+function tierStub(event, tier) {
+  const soldOut = tier.seatsLeft === 0;
+  const most = Math.min(MAX_PER_BOOKING, tier.seatsLeft);
+  const selectId = `qty-${tier.id}`;
+  const quantity = el('select', { id: selectId, name: 'quantity', disabled: soldOut },
+    Array.from({ length: Math.max(most, 1) }, (_, i) => el('option', { value: String(i + 1), text: String(i + 1) })));
+
+  const form = el('form', { class: 'stub-action' }, [
+    el('div', { class: 'field field-inline' }, [el('label', { for: selectId, text: 'Tickets' }), quantity]),
+    el('button', { class: 'button', type: 'submit', disabled: soldOut, text: soldOut ? 'Sold out' : 'Book' }),
+  ]);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const button = form.querySelector('button');
+    button.disabled = true;
+    button.textContent = 'Holding seats…';
+    showMessage(message, '');
+    try {
+      const booking = await createBooking({ tierId: tier.id, quantity: Number(quantity.value) });
+      showCheckout(event, tier, booking);
+    } catch (error) {
+      showMessage(message, error.code === 'SOLD_OUT' ? `Sorry: ${error.message}. Try fewer tickets or another ticket type.` : error.message);
+      await load(); // refresh the seat counts
+    } finally {
+      button.disabled = soldOut;
+      button.textContent = soldOut ? 'Sold out' : 'Book';
+    }
+  });
+
+  return el('li', { class: `stub${soldOut ? ' is-sold-out' : ''}` }, [
+    el('div', { class: 'stub-body' }, [
+      el('h3', { class: 'stub-name', text: tier.name }),
+      el('p', { class: 'stub-price', text: formatMoney(tier.priceCents) }),
+      soldOut
+        ? el('p', { class: 'tag tag-sold-out', text: 'Sold out' })
+        : el('p', { class: 'seats', text: tier.seatsLeft <= 10 ? `Only ${tier.seatsLeft} left` : `${tier.seatsLeft.toLocaleString()} left` }),
+    ]),
+    form,
+  ]);
+}
+
+function renderEvent(event) {
+  document.title = `${event.title} · Box Office`;
+  mount(eventBox,
+    el('header', { class: 'event-head' }, [
+      el('h1', { class: 'page-title', text: event.title }),
+      el('p', { class: 'event-when' }, [
+        el('time', { datetime: event.startsAt, text: `${formatDate(event.startsAt)}, ${formatTime(event.startsAt)}` }),
+      ]),
+      el('p', { class: 'event-where', text: [event.venue, event.city].filter(Boolean).join(', ') }),
+    ]),
+    el('h2', { class: 'section-title', text: 'Tickets' }),
+    el('ol', { class: 'stubs' }, event.tiers.map((tier) => tierStub(event, tier))),
+  );
+}
+
+function showCheckout(event, tier, booking) {
+  clearInterval(countdownTimer);
+  eventBox.hidden = true;
+  checkout.hidden = false;
+
+  const holdEnds = new Date(booking.holdExpiresAt).getTime();
+  const holdLength = holdEnds - new Date(booking.createdAt).getTime();
+  const clock = el('span', { class: 'countdown-time' });
+  const bar = el('span', { class: 'countdown-bar' });
+  const errorBox = el('p', { class: 'notice', role: 'alert', hidden: true });
+
+  const field = (id, label, props) => el('div', { class: 'field' }, [el('label', { for: id, text: label }), el('input', { id, name: id, required: true, ...props })]);
+  const payButton = el('button', { class: 'button button-pay', type: 'submit', text: `Pay ${formatMoney(booking.totalCents)}` });
+  const cardForm = el('form', { class: 'card-form', novalidate: true }, [
+    field('number', 'Card number', { inputmode: 'numeric', autocomplete: 'cc-number', placeholder: '4242 4242 4242 4242', 'aria-describedby': 'card-hint' }),
+    el('div', { class: 'field-row' }, [
+      field('expiry', 'Expiry (MM/YY)', { inputmode: 'numeric', autocomplete: 'cc-exp', placeholder: '12/29' }),
+      field('cvc', 'Security code', { inputmode: 'numeric', autocomplete: 'cc-csc', placeholder: '123' }),
+    ]),
+    el('p', { class: 'hint', id: 'card-hint' }, [
+      'Test cards: ', el('code', { text: TEST_CARDS.approve }), ' is approved, ', el('code', { text: TEST_CARDS.decline }), ' is declined. No real money moves.',
+    ]),
+    errorBox,
+    payButton,
+  ]);
+
+  const tick = () => {
+    const left = holdEnds - Date.now();
+    clock.textContent = formatCountdown(left);
+    bar.style.transform = `scaleX(${Math.max(0, left / holdLength)})`;
+    if (left <= 0) {
+      clearInterval(countdownTimer);
+      payButton.disabled = true;
+      showMessage(errorBox, 'Your hold has ended and the seats have gone back on sale. Go back to the event to try again.');
+    }
+  };
+
+  cardForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showMessage(errorBox, '');
+    const card = { number: cardForm.elements.number.value, expiry: cardForm.elements.expiry.value, cvc: cardForm.elements.cvc.value };
+    const result = tokenizeCard(card);
+    if (result.error) {
+      showMessage(errorBox, result.error);
+      cardForm.elements[result.field].setAttribute('aria-invalid', 'true');
+      cardForm.elements[result.field].focus();
+      return;
+    }
+    for (const input of cardForm.querySelectorAll('input')) input.removeAttribute('aria-invalid');
+    payButton.disabled = true;
+    payButton.textContent = 'Paying…';
+    try {
+      const paid = await pay(booking.reference, { paymentToken: result.token });
+      clearInterval(countdownTimer);
+      showConfirmation(event, tier, paid);
+    } catch (error) {
+      showMessage(errorBox, error.code === 'PAYMENT_DECLINED'
+        ? 'Your card was declined. Nothing was charged. Try another card.'
+        : error.message);
+      payButton.disabled = Date.now() >= holdEnds;
+      payButton.textContent = `Pay ${formatMoney(booking.totalCents)}`;
+    }
+  });
+
+  mount(checkout,
+    el('h2', { class: 'page-title', id: 'checkout-title', text: 'Checkout' }),
+    el('div', { class: 'countdown', role: 'timer', 'aria-label': 'Time left to pay' }, [
+      el('p', {}, ['Seats held for ', clock]),
+      el('span', { class: 'countdown-track', 'aria-hidden': 'true' }, bar),
+    ]),
+    el('dl', { class: 'order' }, [
+      el('dt', { text: 'Event' }), el('dd', { text: event.title }),
+      el('dt', { text: 'Tickets' }), el('dd', { text: `${booking.quantity} × ${tier.name} at ${formatMoney(booking.unitPriceCents)}` }),
+      el('dt', { text: 'Total' }), el('dd', { class: 'order-total', text: formatMoney(booking.totalCents) }),
+      el('dt', { text: 'Reference' }), el('dd', {}, el('code', { text: booking.reference })),
+    ]),
+    cardForm,
+  );
+  tick();
+  countdownTimer = setInterval(tick, 1000);
+  cardForm.elements.number.focus();
+}
+
+function showConfirmation(event, tier, booking) {
+  mount(checkout,
+    el('h2', { class: 'page-title', id: 'checkout-title', tabindex: '-1', text: "You're going" }),
+    el('article', { class: 'ticket', 'aria-label': 'Your ticket' }, [
+      el('div', { class: 'ticket-main' }, [
+        el('p', { class: 'ticket-event', text: event.title }),
+        el('p', { text: `${formatDate(event.startsAt)}, ${formatTime(event.startsAt)}` }),
+        el('p', { text: [event.venue, event.city].filter(Boolean).join(', ') }),
+        el('p', { text: `${booking.quantity} × ${tier.name} · ${formatMoney(booking.totalCents)} paid` }),
+      ]),
+      el('div', { class: 'ticket-stub' }, [
+        el('span', { class: 'ticket-label', text: 'Reference' }),
+        el('code', { class: 'ticket-ref', text: booking.reference }),
+      ]),
+    ]),
+    el('p', {}, el('a', { href: '/', text: 'Find more events' })),
+  );
+  checkout.querySelector('h2').focus();
+}
+
+async function load() {
+  if (!eventId) {
+    mount(eventBox, el('p', { text: 'No event was chosen.' }), el('a', { href: '/', text: 'See all events' }));
+    return;
+  }
+  eventBox.setAttribute('aria-busy', 'true');
+  try {
+    renderEvent(await getEvent(eventId));
+  } catch (error) {
+    mount(eventBox, el('p', { class: 'notice notice-error', text: error.message }), el('a', { href: '/', text: 'See all events' }));
+  } finally {
+    eventBox.setAttribute('aria-busy', 'false');
+  }
+}
+
+load();

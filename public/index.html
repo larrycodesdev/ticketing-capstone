@@ -3,12 +3,51 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tickets</title>
+  <title>What's on · Box Office</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/pages/home.js"></script>
 </head>
 <body>
-  <main>
-    <h1>Tickets</h1>
-    <p>The server is running. The website arrives in Build 6.</p>
+  <a class="skip-link" href="#results">Skip to events</a>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="/">Box Office</a>
+      <nav aria-label="Main" id="nav"></nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <h1 class="page-title">What's on</h1>
+
+    <form class="filters" id="filters" role="search" aria-label="Find events">
+      <div class="field field-wide">
+        <label for="q">Search</label>
+        <input id="q" name="q" type="search" placeholder="Title or venue" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="city">City</label>
+        <select id="city" name="city"><option value="">Any city</option></select>
+      </div>
+      <div class="field">
+        <label for="maxPrice">Max price (₦)</label>
+        <input id="maxPrice" name="maxPrice" inputmode="decimal" placeholder="Any" autocomplete="off" aria-describedby="maxPrice-hint">
+        <span class="hint" id="maxPrice-hint">Cheapest ticket</span>
+      </div>
+      <div class="field">
+        <label for="sort">Sort by</label>
+        <select id="sort" name="sort">
+          <option value="date">Date</option>
+          <option value="price">Price, lowest first</option>
+          <option value="availability">Most seats left</option>
+        </select>
+      </div>
+      <button class="button" type="submit">Show events</button>
+    </form>
+
+    <p class="notice" id="message" role="alert" hidden></p>
+    <p class="result-count" id="count" aria-live="polite"></p>
+    <ol class="listing" id="results" aria-busy="true"></ol>
   </main>
 </body>
 </html>

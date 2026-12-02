@@ -76,3 +76,17 @@ For every significant prompt: what I asked, what came back, and what was wrong w
   - Cancelling used to read the status, then save. Two cancels at the same moment could both release the seats. It is now `UPDATE ... WHERE status = 'pending'`, and only the request that changed the row releases seats. A test fires two cancels at once.
   - One of my tests was named "two bookings cannot share a reference" but actually tested user emails. I split it into the two tests it should have been.
 - **Still open for Build 8:** a booking cancelled while its card is being charged keeps the charge (money taken, no ticket); refunds have to fix it.
+
+## Build 6
+
+### Prompt 1: Build 6 prompt (docs/build-6.md)
+- **What I asked:** The Build 6 prompt: `index.html` (search, city, maximum price, sort) and `event.html` (tiers, quantity, checkout), an `el()` helper that never uses `innerHTML` for data, `mockData.js` and `api.js` with the real API's shapes, the page scripts and the CSS.
+- **What came back:** The two pages, `public/js/ui.js` (`el`, `formatMoney`, `nairaToKobo`, date and countdown formatting), `mockData.js`, `api.js` (the only data access; same shapes and error codes as `docs/api-examples.md`), `payments.js` (turns a test card into a `tok_` token, so the API never sees a card number), `pages/home.js`, `pages/event.js` and `css/styles.css`. Scripts load with `<script type="module" src>`, with no inline script, ready for the Content-Security-Policy in Build 9.
+- **Design:** I gave the page one direction instead of the default AI look (Inter, purple gradient, rounded cards everywhere): ink on white with one green for actions; system fonts with monospace digits for prices, times and references, as on a printed ticket; events as a listing with a date block; ticket tiers drawn as perforated stubs.
+- **What was wrong (or "nothing"), and what I changed:**
+  - I drove the real pages in headless Chrome: filter Lagos + max ₦5,000 + sort by price; a bad price; the sold-out VIP tier (marked, select and button disabled); the quantity capped at the 3 seats left; book; the countdown from 10:00; a declined card (error shown, Pay still enabled); then the approved card (ticket with the reference). Everything worked.
+  - The screenshots showed the "All events" link touching the page title, and the perforation notch of one stub running into the next. Both fixed and checked in a second screenshot. The browser console showed a 404 for `/favicon.ico`; added a favicon.
+  - `formatMoney(250050)` gave "₦2,500.5". One `Intl.NumberFormat` was allowed 0 to 2 decimals, so it dropped the trailing zero. Two formatters now: whole naira, or always two decimals. A unit test caught it.
+  - Turning the typed maximum price into kobo with `Number(text) * 100` gives `1998.9999999999998` for 19.99. `nairaToKobo` splits on the dot and adds whole numbers instead, with a test.
+  - Changing the home page broke the Build 3 test that looked for the old placeholder heading; updated the test.
+- **Rules I was unsure about:** the mock `listEvents` repeats a simplified version of the server's search. It is thrown away in Build 7, so I did not share code across the browser/server line. A hold that runs out only disables Pay on the page; the server releasing the seats is Build 8.

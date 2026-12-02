@@ -1,0 +1,175 @@
+/* Box Office: ink on white, one signal green, tickets drawn as perforated stubs.
+   System fonts only (no outside requests); monospace digits for anything printed on a ticket. */
+
+:root {
+  --ink: #141414;
+  --ink-soft: #545454;
+  --rule: #d6d6d3;
+  --bg: #ffffff;
+  --bg-sunk: #f3f3f1;
+  --signal: #0a6b3d;          /* the one accent: actions, focus, "seats left" */
+  --signal-ink: #ffffff;
+  --signal-deep: #07502d;
+  --danger: #a3261b;
+  --danger-bg: #fbeceb;
+  --ok-bg: #e7f3ec;
+
+  --display: "Avenir Next Condensed", "Helvetica Neue", "Arial Narrow", system-ui, sans-serif;
+  --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 20px; --space-5: 32px; --space-6: 56px;
+  --radius: 3px;
+  color-scheme: light;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--body); }
+h1, h2, h3, p, ol, dl, dd { margin: 0; }
+ol { padding: 0; list-style: none; }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { color: var(--signal); }
+code, .price, .stub-price, .seats, time, .countdown-time, .order-total { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+code { font-size: 0.95em; }
+[hidden] { display: none !important; }
+
+:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+.skip-link { position: absolute; left: var(--space-3); top: -100px; background: var(--ink); color: var(--bg); padding: var(--space-2) var(--space-3); z-index: 10; }
+.skip-link:focus { top: var(--space-3); }
+
+.wrap { width: min(100% - 2 * var(--space-4), 960px); margin-inline: auto; }
+main.wrap { padding-block: var(--space-5) var(--space-6); }
+
+/* Masthead: a thick rule, like the top of a printed listings page */
+.masthead { border-bottom: 6px solid var(--ink); }
+.masthead-inner { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); padding-block: var(--space-3); }
+.brand { font: 800 1.35rem/1 var(--display); letter-spacing: 0.04em; text-transform: uppercase; text-decoration: none; }
+#nav { display: flex; gap: var(--space-4); align-items: baseline; font-size: 0.95rem; }
+
+.page-title { font: 800 clamp(2rem, 5vw, 3.25rem)/1.02 var(--display); letter-spacing: -0.01em; margin-bottom: var(--space-4); }
+.section-title { font: 700 0.8rem/1 var(--body); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-soft); margin: var(--space-5) 0 var(--space-3); }
+
+/* Forms */
+.field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.field label { font-size: 0.8rem; font-weight: 650; letter-spacing: 0.02em; }
+.hint { font-size: 0.8rem; color: var(--ink-soft); }
+input, select {
+  font: inherit; color: inherit; background: var(--bg);
+  border: 1.5px solid var(--ink); border-radius: var(--radius); padding: 9px 10px; min-height: 44px; width: 100%;
+}
+input::placeholder { color: #8a8a86; }
+input[aria-invalid="true"] { border-color: var(--danger); box-shadow: inset 4px 0 0 var(--danger); }
+select:disabled, input:disabled { border-color: var(--rule); color: var(--ink-soft); background: var(--bg-sunk); }
+
+.button {
+  font: 700 0.95rem/1 var(--body); letter-spacing: 0.02em;
+  background: var(--signal); color: var(--signal-ink); border: 1.5px solid var(--signal);
+  border-radius: var(--radius); padding: 0 var(--space-4); min-height: 44px; cursor: pointer;
+}
+.button:hover:not(:disabled) { background: var(--signal-deep); border-color: var(--signal-deep); }
+.button:active:not(:disabled) { transform: translateY(1px); }
+.button:disabled { background: var(--bg-sunk); border-color: var(--rule); color: var(--ink-soft); cursor: not-allowed; }
+.button-secondary { background: var(--bg); color: var(--ink); border-color: var(--ink); }
+.button-secondary:hover:not(:disabled) { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+.filters {
+  display: grid; grid-template-columns: 2fr 1fr 1fr 1fr auto; gap: var(--space-3); align-items: end;
+  padding-bottom: var(--space-4); border-bottom: 1.5px solid var(--ink);
+}
+.filters .field:has(.hint) { position: relative; }
+.filters .hint { position: absolute; top: 100%; margin-top: 2px; }
+
+.notice { margin: var(--space-4) 0; padding: var(--space-3) var(--space-4); border-left: 4px solid var(--ink); background: var(--bg-sunk); }
+.notice-error { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); }
+.notice-ok { border-color: var(--signal); background: var(--ok-bg); }
+.loading, .empty { color: var(--ink-soft); padding: var(--space-5) 0; }
+.result-count { font: 600 0.8rem var(--body); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-soft); margin: var(--space-5) 0 var(--space-2); }
+
+/* The listing: one row per event, date block on the left */
+.listing { border-top: 1.5px solid var(--ink); }
+.listing[aria-busy="true"] { opacity: 0.55; }
+.listing-row { display: grid; grid-template-columns: 64px 1fr auto; gap: var(--space-4); align-items: center; padding: var(--space-4) 0; border-bottom: 1px solid var(--rule); }
+.date-block { display: flex; flex-direction: column; align-items: center; border: 1.5px solid var(--ink); border-radius: var(--radius); padding: 6px 0 4px; }
+.date-day { font: 800 1.6rem/1 var(--display); }
+.date-month { font: 700 0.7rem/1.4 var(--body); letter-spacing: 0.14em; text-transform: uppercase; }
+.listing-title { font: 750 1.3rem/1.2 var(--display); }
+.listing-title a { text-decoration: none; }
+.listing-title a:hover { text-decoration: underline; color: inherit; }
+.listing-meta { color: var(--ink-soft); font-size: 0.92rem; margin-top: 2px; }
+.listing-price { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.price { font-weight: 650; }
+.seats { font-size: 0.82rem; color: var(--signal); }
+.is-sold-out .listing-title, .is-sold-out .date-block { color: var(--ink-soft); border-color: var(--rule); }
+
+.tag { display: inline-block; font: 700 0.72rem/1 var(--body); letter-spacing: 0.1em; text-transform: uppercase; padding: 5px 7px; border-radius: var(--radius); }
+.tag-sold-out { background: var(--ink); color: var(--bg); }
+
+/* Event page */
+.back { font-size: 0.92rem; }
+p:has(> .back) { margin-bottom: var(--space-4); }
+.back::before { content: "‹ "; }
+.event-head { padding: var(--space-4) 0 var(--space-4); border-bottom: 1.5px solid var(--ink); }
+.event-when { font-size: 1.05rem; font-weight: 600; }
+.event-where { color: var(--ink-soft); }
+
+/* Ticket stubs: a perforation between the tier and its action, with notches cut into both edges */
+.stubs { display: grid; gap: var(--space-4); }
+.stub {
+  --notch: 11px;
+  position: relative; display: grid; grid-template-columns: 1fr minmax(240px, auto);
+  border: 1.5px solid var(--ink); border-radius: var(--radius); background: var(--bg);
+}
+.stub-body { padding: var(--space-4); }
+.stub-name { font: 750 1.25rem/1.2 var(--display); }
+.stub-price { font-size: 1.15rem; font-weight: 650; margin: 2px 0 6px; }
+.stub-action { display: flex; gap: var(--space-3); align-items: end; padding: var(--space-4); border-left: 2px dashed var(--ink); position: relative; }
+.stub-action::before, .stub-action::after {
+  content: ""; position: absolute; left: calc(-1 * var(--notch) - 1px); width: calc(2 * var(--notch)); height: var(--notch);
+  background: var(--bg); border: 1.5px solid var(--ink);
+}
+.stub-action::before { top: -1.5px; border-top: 0; border-radius: 0 0 var(--notch) var(--notch); }
+.stub-action::after { bottom: -1.5px; border-bottom: 0; border-radius: var(--notch) var(--notch) 0 0; }
+.field-inline { width: 84px; }
+.stub.is-sold-out { border-color: var(--rule); }
+.stub.is-sold-out .stub-name, .stub.is-sold-out .stub-price { color: var(--ink-soft); text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.stub.is-sold-out .stub-action, .stub.is-sold-out .stub-action::before, .stub.is-sold-out .stub-action::after { border-color: var(--rule); }
+
+/* Checkout */
+.checkout { max-width: 560px; }
+.countdown { margin-bottom: var(--space-4); }
+.countdown p { font-weight: 600; }
+.countdown-time { font-size: 1.15rem; }
+.countdown-track { display: block; height: 4px; background: var(--bg-sunk); margin-top: var(--space-2); overflow: hidden; }
+.countdown-bar { display: block; height: 100%; background: var(--signal); transform-origin: left; transition: transform 1s linear; }
+.order { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-4); padding: var(--space-4) 0; border-block: 1.5px solid var(--ink); margin-bottom: var(--space-4); }
+.order dt { color: var(--ink-soft); font-size: 0.9rem; }
+.order-total { font-weight: 700; font-size: 1.1rem; }
+.card-form { display: grid; gap: var(--space-3); }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.button-pay { min-height: 52px; font-size: 1.05rem; }
+
+/* The confirmed ticket */
+.ticket { display: grid; grid-template-columns: 1fr auto; border: 2px solid var(--ink); border-radius: var(--radius); margin: var(--space-4) 0; }
+.ticket-main { padding: var(--space-4); display: grid; gap: 2px; }
+.ticket-event { font: 800 1.5rem/1.15 var(--display); margin-bottom: var(--space-2); }
+.ticket-stub { border-left: 2px dashed var(--ink); padding: var(--space-4); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: var(--space-2); background: var(--bg-sunk); }
+.ticket-label { font: 700 0.7rem var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-soft); }
+.ticket-ref { font-size: 1.3rem; font-weight: 700; letter-spacing: 0.08em; }
+
+@media (max-width: 760px) {
+  .filters { grid-template-columns: 1fr 1fr; row-gap: var(--space-4); }
+  .filters .field-wide, .filters .button { grid-column: 1 / -1; }
+  .filters .hint { position: static; }
+  .listing-row { grid-template-columns: 52px 1fr; }
+  .listing-price { grid-column: 2; flex-direction: row; align-items: baseline; gap: var(--space-3); text-align: left; }
+  .stub { grid-template-columns: 1fr; }
+  .stub-action { border-left: 0; border-top: 2px dashed var(--ink); }
+  .stub-action::before, .stub-action::after { display: none; }
+  .ticket { grid-template-columns: 1fr; }
+  .ticket-stub { border-left: 0; border-top: 2px dashed var(--ink); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .countdown-bar { transition: none; }
+}

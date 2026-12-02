@@ -86,7 +86,7 @@ test('static files are served from public/', async () => {
   const res = await fetch(`${server.base}/`);
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/html/);
-  assert.match(await res.text(), /<h1>Tickets<\/h1>/);
+  assert.match(await res.text(), /<h1 class="page-title">What's on<\/h1>/);
 });
 
 test('a missing static file is 404', async () => {

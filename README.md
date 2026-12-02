@@ -37,6 +37,12 @@ npm run oversell   # 50 people try to book the last seat at the same moment
 
 The database file is `data/ticketing.db` (set `DATABASE_PATH` to use another). Delete `data/` to start again. The constraints are in `src/db/schema.sql`.
 
+## The website (Build 6)
+
+`npm start`, then open http://localhost:3000. Plain HTML, CSS and JavaScript (ES modules, no framework, no build step).
+Pages get all their data through `public/js/api.js`; in Build 6 it answers from `public/js/mockData.js`.
+Test cards: `4242 4242 4242 4242` is approved, `4000 0000 0000 0002` is declined. The card number never leaves the browser.
+
 ## Project layout
 
 ```
