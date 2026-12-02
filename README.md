@@ -9,6 +9,24 @@ A full-stack ticketing platform built over nine Build sessions, in plain JavaScr
 - The backlog and definition of done: [docs/user-stories.md](docs/user-stories.md)
 - Every important AI prompt, and what was wrong with the answer: [docs/ai-log.md](docs/ai-log.md)
 
+## Run it
+
+```bash
+node --version     # v22.13.0 or higher
+npm run demo       # Build 1: the booking story in the terminal
+npm run benchmark  # Build 1: Map.get versus Array.find
+```
+
+There is nothing to `npm install`: the project uses no outside packages.
+
+## Project layout
+
+```
+src/domain/   plain rules: no I/O, no HTTP
+scripts/      things you run by hand
+docs/         milestones, user stories and the AI log
+```
+
 ## Rules of the road
 
 - Work on a branch called `build-N`, open a pull request, merge to `main`. Never push straight to `main`.
