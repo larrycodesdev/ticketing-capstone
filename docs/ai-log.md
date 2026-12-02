@@ -52,3 +52,27 @@ For every significant prompt: what I asked, what came back, and what was wrong w
   - Organizer ownership (`FORBIDDEN` for someone else's event) is checked already, as it costs one line with `x-user-id`. A draft is `NOT_FOUND` for anyone but its organizer, so it does not leak that the event exists.
 - **Known gaps, left on purpose:** `book()` reads the tier, checks seats in JavaScript, then saves. Two requests at the same moment can both take the last seat. That is the Build 5 problem. Also, if a booking is cancelled while its card is being charged, the charge goes through and the booking stays cancelled: money taken, no ticket. Build 8 (refunds) has to handle that.
 - **Rules I was unsure about:** which status for paying someone else's booking (403 `FORBIDDEN`, as in S13); 402 for `PAYMENT_DECLINED`; whether the price filter should take naira or kobo (kobo, `maxPriceCents`, so money stays whole numbers everywhere).
+
+## Build 5
+
+### Prompt 1: move to SQLite and reproduce the problem (docs/build-5.md)
+- **What I asked:** `schema.sql` and `connection.js` on `node:sqlite`, a SQLite repository with the same methods as `memory.js`, `npm run seed`, and `scripts/oversell-demo.js`: 50 bookings for the last seat with `Promise.all`. No fix yet.
+- **What came back:** The schema with PRIMARY KEY, FOREIGN KEY, UNIQUE and CHECK (including `CHECK (sold >= 0 AND sold <= capacity)`, whole-number checks with `typeof(...) = 'integer'`, and `total_cents = unit_price_cents * quantity`), migrations counted with `PRAGMA user_version`, `src/repositories/sqlite.js` with `?` placeholders, the seed (does nothing if there are already events) and the demo.
+- **What was wrong (or "nothing"), and what I changed:**
+  - The demo result: **50 of 50 succeeded** for 1 seat, and the `sold` column said 10 of 10. The CHECK did not fire, because every request read `sold = 9` and saved `9 + 1`. That is a lost update, not an overflow. The demo had to count booking rows to show the problem; reading `sold` alone hides it.
+  - SQLite ignores FOREIGN KEY unless `PRAGMA foreign_keys = ON` is set on every connection. `connection.js` sets it, and a test proves a tier for a missing event is refused.
+  - With no signup yet, bookings would fail their FOREIGN KEY on `users`. The repository inserts a bare user row the first time an id is seen (`INSERT OR IGNORE`). Build 7 replaces that with real accounts.
+  - `updateEvent`/`updateBooking` build `SET a = ?, b = ?` from the names of the changed fields. Column names cannot be placeholders, so they come from a fixed allow-list. A test passes a field name that looks like SQL and it is refused.
+  - Every later Build adds tables, and `CREATE TABLE` in one big file would either fail or be skipped on an existing database. So migrations run once each, in order, and the data survives.
+
+### Prompt 2: fix it
+- **What I asked:** Take the seats with one atomic UPDATE and use the changed-row count; no lock variable and no second check; `test/oversell.test.js`; the demo before and after.
+- **What came back:** `reserveSeats`/`releaseSeats` (`UPDATE ... WHERE sold + ? <= capacity` / `WHERE sold - ? >= 0`), `updateBookingIfStatus` (compare-and-set on the status), `book()` using `reserveSeats`, cancel and pay using compare-and-set, and a demo that runs the race both ways. **Before: 50 succeeded, 50 booking rows. After: 1 succeeded, 49 `SOLD_OUT`, 1 booking row.**
+- **Why a lock variable or a second check does not work:** A second check reads the same stale number, because all 50 requests can read before any of them writes: checking twice makes the gap smaller, not gone. A lock variable lives in one Node process, so a second server, or a script writing to the same database file, never sees it, and a lock not released after an error blocks every booking after it.
+- **What was wrong (or "nothing"), and what I changed:**
+  - I removed the fix (put the Build 4 read-check-save back) and ran the tests: the S08 test and the mixed-quantity test **failed**, then passed again with the fix restored. 146 pass.
+  - The HTTP version of the race (50 `fetch` calls at once) **passed even without the fix**: separate HTTP requests arrive spread out in time, so their reads and writes rarely overlap. A test that only went over HTTP would have looked fine while the bug was there. The service-level test, where the race really happens, is the one that proves S08.
+  - If saving the booking failed after the seat was taken, the seat stayed taken forever. `book()` now gives the seats back in a `catch`, with a test that makes `insertBooking` throw.
+  - Cancelling used to read the status, then save. Two cancels at the same moment could both release the seats. It is now `UPDATE ... WHERE status = 'pending'`, and only the request that changed the row releases seats. A test fires two cancels at once.
+  - One of my tests was named "two bookings cannot share a reference" but actually tested user emails. I split it into the two tests it should have been.
+- **Still open for Build 8:** a booking cancelled while its card is being charged keeps the charge (money taken, no ticket); refunds have to fix it.

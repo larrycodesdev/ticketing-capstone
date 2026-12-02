@@ -25,12 +25,25 @@ There is nothing to `npm install`: the project uses no outside packages.
 
 `npm start`, then follow [docs/api-examples.md](docs/api-examples.md): every call with `curl`, in the order create, publish, book, pay.
 
+## SQLite and the last ticket (Build 5)
+
+```bash
+npm run seed       # once: adds 5 published events to data/ticketing.db
+npm start          # the API keeps its data after a restart
+npm run oversell   # 50 people try to book the last seat at the same moment
+```
+
+`npm run oversell` runs the race twice. The Build 4 way (read the tier, check in JavaScript, then save) lets all 50 through, and the `sold` column still says 10 of 10. The Build 5 way takes the seats in one statement, `UPDATE ticket_tiers SET sold = sold + ? WHERE id = ? AND sold + ? <= capacity`, and only the request that changed a row gets the seat: 1 succeeds, 49 get `SOLD_OUT`. `test/oversell.test.js` proves it, and fails if the fix is removed.
+
+The database file is `data/ticketing.db` (set `DATABASE_PATH` to use another). Delete `data/` to start again. The constraints are in `src/db/schema.sql`.
+
 ## Project layout
 
 ```
 src/domain/   plain rules: no I/O, no HTTP
 src/services/ business rules for the API, using domain rules and a repository
-src/repositories/ data access only
+src/repositories/ data access only (SQLite; memory.js is the Build 4 version)
+src/db/       SQLite schema (constraints), migrations and the connection
 src/lib/      outside services, such as the mock payment gateway
 src/http/     router, routes and HTTP server: translation only
 scripts/      things you run by hand

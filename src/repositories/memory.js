@@ -41,12 +41,25 @@ export function createMemoryRepository() {
     async listTiersByEvent(eventId) {
       return [...tiers.values()].filter((t) => t.eventId === eventId).map(clone);
     },
-    /** Build 4: plain write of the new sold count. No locking (see Build 5). */
+    /** Only for demos. Services use reserveSeats/releaseSeats. */
     async setTierSold(id, sold) {
       const tier = tiers.get(id);
       if (!tier) return null;
       tier.sold = sold;
       return clone(tier);
+    },
+    // No await between the check and the write, so in one JavaScript process this is atomic.
+    async reserveSeats(tierId, quantity) {
+      const tier = tiers.get(tierId);
+      if (!tier || tier.sold + quantity > tier.capacity) return false;
+      tier.sold += quantity;
+      return true;
+    },
+    async releaseSeats(tierId, quantity) {
+      const tier = tiers.get(tierId);
+      if (!tier || tier.sold - quantity < 0) return false;
+      tier.sold -= quantity;
+      return true;
     },
 
     // Bookings
@@ -64,6 +77,16 @@ export function createMemoryRepository() {
       if (!booking) return null;
       Object.assign(booking, changes);
       return clone(booking);
+    },
+    async updateBookingIfStatus(id, expectedStatus, changes) {
+      const booking = bookings.get(id);
+      if (!booking || booking.status !== expectedStatus) return null;
+      Object.assign(booking, changes);
+      return clone(booking);
+    },
+    async countBookingsForTier(tierId) {
+      const live = [...bookings.values()].filter((b) => b.tierId === tierId && b.status !== 'cancelled');
+      return { bookings: live.length, seats: live.reduce((sum, b) => sum + b.quantity, 0) };
     },
   };
 }

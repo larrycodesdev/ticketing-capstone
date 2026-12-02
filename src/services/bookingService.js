@@ -21,9 +21,9 @@ export function createBookingService({ repo, paymentGateway, holdMinutes = 10, n
 
   return {
     /**
-     * Build 4 version: read the tier, check the seats in JavaScript, then save.
-     * KNOWN BUG, kept on purpose until Build 5: two requests at the same moment can
-     * both read "1 seat left" before either saves, and both get the seat.
+     * Book 1 to 10 seats. The seats are taken by one atomic database update
+     * (repo.reserveSeats), never by reading `sold`, checking it here, and saving it:
+     * that read-check-write let 50 people buy the last seat in Build 4.
      */
     async book(userId, { tierId, quantity } = {}) {
       requireText(tierId, 'tierId');
@@ -33,31 +33,36 @@ export function createBookingService({ repo, paymentGateway, holdMinutes = 10, n
       const event = await repo.getEvent(tier.eventId);
       if (event.status !== EventStatus.PUBLISHED) throw new DomainError(ErrorCode.INVALID_STATE, 'This event is not on sale');
 
-      const left = seatsLeft(tier);
-      if (qty > left) {
+      if (!(await repo.reserveSeats(tier.id, qty))) {
+        const left = seatsLeft(await repo.getTier(tier.id));
         throw new DomainError(ErrorCode.SOLD_OUT, left === 0 ? `${tier.name} is sold out` : `Only ${left} seat(s) left in ${tier.name}`, { seatsLeft: left });
       }
-      await repo.setTierSold(tier.id, tier.sold + qty);
 
-      let reference = newReference();
-      while (await repo.getBookingByReference(reference)) reference = newReference();
-      const createdAt = now();
-      return repo.insertBooking({
-        id: newId(),
-        reference,
-        eventId: tier.eventId,
-        tierId: tier.id,
-        attendeeId: userId,
-        quantity: qty,
-        unitPriceCents: tier.priceCents,
-        totalCents: tier.priceCents * qty,
-        status: BookingState.PENDING,
-        createdAt: createdAt.toISOString(),
-        holdExpiresAt: new Date(createdAt.getTime() + holdMinutes * 60_000).toISOString(),
-        paidAt: null,
-        cancelledAt: null,
-        chargeId: null,
-      });
+      try {
+        let reference = newReference();
+        while (await repo.getBookingByReference(reference)) reference = newReference();
+        const createdAt = now();
+        return await repo.insertBooking({
+          id: newId(),
+          reference,
+          eventId: tier.eventId,
+          tierId: tier.id,
+          attendeeId: userId,
+          quantity: qty,
+          unitPriceCents: tier.priceCents,
+          totalCents: tier.priceCents * qty,
+          status: BookingState.PENDING,
+          createdAt: createdAt.toISOString(),
+          holdExpiresAt: new Date(createdAt.getTime() + holdMinutes * 60_000).toISOString(),
+          paidAt: null,
+          cancelledAt: null,
+          chargeId: null,
+        });
+      } catch (error) {
+        // We hold the seats but could not save the booking: give them back, or they are lost for good.
+        await repo.releaseSeats(tier.id, qty);
+        throw error;
+      }
     },
 
     async get(userId, reference) {
@@ -73,11 +78,15 @@ export function createBookingService({ repo, paymentGateway, holdMinutes = 10, n
       const result = await paymentGateway.charge({ amountCents: booking.totalCents, paymentToken: token, idempotencyKey: booking.id });
       if (!result.ok) throw new DomainError(ErrorCode.PAYMENT_DECLINED, result.reason);
 
-      // Re-read: the booking may have been cancelled while the card was being charged.
+      // Compare-and-set: only a booking that is still pending becomes paid.
+      const paid = await repo.updateBookingIfStatus(booking.id, BookingState.PENDING, {
+        status: BookingState.PAID, paidAt: now().toISOString(), chargeId: result.chargeId,
+      });
+      if (paid) return paid;
       const latest = await repo.getBookingByReference(booking.reference);
-      if (latest.status === BookingState.PAID) return latest; // a second request beat us; the gateway charged once
-      assertTransition(latest.status, BookingState.PAID);
-      return repo.updateBooking(booking.id, { status: BookingState.PAID, paidAt: now().toISOString(), chargeId: result.chargeId });
+      if (latest.status === BookingState.PAID && latest.chargeId === result.chargeId) return latest; // a twin request saved it; charged once
+      // KNOWN GAP until Build 8: cancelled while the card was being charged. The charge stands; Build 8 refunds it.
+      return assertTransition(latest.status, BookingState.PAID);
     },
 
     /** Build 4: only unpaid (pending) bookings can be cancelled. Refunds arrive in Build 8. */
@@ -90,9 +99,18 @@ export function createBookingService({ repo, paymentGateway, holdMinutes = 10, n
         throw new DomainError(ErrorCode.INVALID_STATE, 'Paid bookings cannot be cancelled yet (refunds arrive in Build 8)');
       }
       assertTransition(booking.status, BookingState.CANCELLED);
-      const updated = await repo.updateBooking(booking.id, { status: BookingState.CANCELLED, cancelledAt: now().toISOString() });
-      const tier = await repo.getTier(booking.tierId);
-      await repo.setTierSold(tier.id, tier.sold - booking.quantity);
+      // Compare-and-set: of two cancels at the same moment, only one changes the row, so seats are released once.
+      const updated = await repo.updateBookingIfStatus(booking.id, BookingState.PENDING, {
+        status: BookingState.CANCELLED, cancelledAt: now().toISOString(),
+      });
+      if (!updated) {
+        const latest = await repo.getBookingByReference(booking.reference);
+        if (latest.status === BookingState.CANCELLED) {
+          throw new DomainError(ErrorCode.ALREADY_CANCELLED, `Booking ${booking.reference} is already cancelled`);
+        }
+        throw new DomainError(ErrorCode.INVALID_STATE, `Booking ${booking.reference} is now ${latest.status} and cannot be cancelled here`);
+      }
+      await repo.releaseSeats(booking.tierId, booking.quantity);
       return updated;
     },
   };

@@ -37,6 +37,10 @@ export function createSqliteRepository(db) {
     getTier: db.prepare('SELECT * FROM ticket_tiers WHERE id = ?'),
     listTiersByEvent: db.prepare('SELECT * FROM ticket_tiers WHERE event_id = ? ORDER BY rowid'),
     setTierSold: db.prepare('UPDATE ticket_tiers SET sold = ? WHERE id = ?'),
+    // The overselling fix: check and take the seats in ONE statement. SQLite runs it
+    // as a single step, so no other request can change `sold` between the check and the write.
+    reserveSeats: db.prepare('UPDATE ticket_tiers SET sold = sold + ? WHERE id = ? AND sold + ? <= capacity'),
+    releaseSeats: db.prepare('UPDATE ticket_tiers SET sold = sold - ? WHERE id = ? AND sold - ? >= 0'),
     insertBooking: db.prepare(`INSERT INTO bookings (id, reference, event_id, tier_id, attendee_id, quantity, unit_price_cents,
                                total_cents, status, created_at, hold_expires_at, paid_at, cancelled_at, charge_id)
                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
@@ -78,9 +82,18 @@ export function createSqliteRepository(db) {
     async listTiersByEvent(eventId) {
       return q.listTiersByEvent.all(eventId).map(tierRow);
     },
+    /** Only for demos and seeding. Services use reserveSeats/releaseSeats. */
     async setTierSold(id, sold) {
       q.setTierSold.run(sold, id);
       return tierRow(q.getTier.get(id)) ?? null;
+    },
+    /** Atomically take `quantity` seats. Returns true if we got them, false if there were not enough. */
+    async reserveSeats(tierId, quantity) {
+      return q.reserveSeats.run(quantity, tierId, quantity).changes === 1;
+    },
+    /** Atomically give `quantity` seats back. Returns false (and changes nothing) if that would go below 0. */
+    async releaseSeats(tierId, quantity) {
+      return q.releaseSeats.run(quantity, tierId, quantity).changes === 1;
     },
 
     async insertBooking(b) {
@@ -96,6 +109,15 @@ export function createSqliteRepository(db) {
       const { sql, values } = setClause(changes, BOOKING_COLUMNS);
       db.prepare(`UPDATE bookings SET ${sql} WHERE id = ?`).run(...values, id);
       return bookingRow(q.getBooking.get(id)) ?? null;
+    },
+    /**
+     * Compare-and-set: apply `changes` only if the booking is still in `expectedStatus`.
+     * Returns the updated booking, or null if someone else changed it first.
+     */
+    async updateBookingIfStatus(id, expectedStatus, changes) {
+      const { sql, values } = setClause(changes, BOOKING_COLUMNS);
+      const { changes: n } = db.prepare(`UPDATE bookings SET ${sql} WHERE id = ? AND status = ?`).run(...values, id, expectedStatus);
+      return n === 1 ? bookingRow(q.getBooking.get(id)) : null;
     },
 
     /** For demos and tests: how many live bookings and seats a tier really has. */

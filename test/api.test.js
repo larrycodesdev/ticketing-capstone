@@ -1,13 +1,15 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/app.js';
+import { openDatabase } from '../src/db/connection.js';
+import { createSqliteRepository } from '../src/repositories/sqlite.js';
 import { listen, quietLogger } from './helpers.js';
 
 let api;
 let app;
 
 beforeEach(async () => {
-  app = buildServer({ logger: quietLogger() });
+  app = buildServer({ repo: createSqliteRepository(openDatabase(':memory:')), logger: quietLogger() });
   const running = await listen(app.server);
   api = makeClient(running.base);
   api.close = running.close;
