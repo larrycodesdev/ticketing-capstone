@@ -130,3 +130,43 @@ For every significant prompt: what I asked, what came back, and what was wrong w
   - When the refund is 0%, the booking becomes `cancelled`, not `refunded`.
   - An offer for more seats than are free waits until enough seats are free; it does not skip to someone further back. That keeps the line strictly first in, first out.
   - Offers that lapse are passed on by the maintenance job, or straight away when the person tries to accept.
+
+## Build 9
+
+### Prompt 1: Build 9 prompt (docs/build-9.md)
+- **What I asked:** The Build 9 prompt:
+  - signed ticket codes (HMAC-SHA256, a separate secret, no personal data)
+  - a QR code on every paid booking
+  - `checkinService` plus `POST /api/checkin` plus `checkin.html`, for staff only
+  - security headers and rate limiting
+  - a CI workflow, a security checklist and `.env.example`
+  - tests for a forged code, a duplicate scan, a cancelled booking, the wrong role and two scans at once
+- **What came back:**
+  - `src/lib/ticketToken.js`, `src/services/checkinService.js`, `src/lib/rateLimit.js` and `src/http/securityHeaders.js`
+  - migration `004-checkin.sql`: `checked_in_at`/`checked_in_by`, plus an `event_staff` door list
+  - routes for the door list, the staff's events and check-in
+  - `public/js/qr.js`, `public/checkin.html`, a QR code on My tickets and on the payment confirmation, and a "Door staff" panel on My events
+  - `.github/workflows/ci.yml`, `docs/security-checklist.md`, and `TICKET_SECRET` in `.env.example` and the config
+  - `test/checkin.test.js`, `test/security.test.js` and `test/qr.test.js`: 253 tests pass
+- **What was wrong (or "nothing"), and what I changed:**
+  - **The prompt says to "treat the vendored public/js/qr.js as a black box", but the file wasn't in the course repo.** No outside packages are allowed, so the encoder was written from scratch: byte mode, level M, versions 1 to 10, Reed-Solomon, all eight masks with the penalty score. A wrong QR encoder still draws a convincing black-and-white square, so I checked it with an independent decoder (Apple CoreImage) on 8 samples, from 1 to 213 bytes, including UTF-8 and versions 7 to 10. All 8 decoded correctly. The tests pin that output down. If the instructor gives out their `qr.js`, use theirs.
+  - **The prompt names the forged-code and duplicate cases, but not the door list.** Without it, any staff account (anyone can sign up as staff) could check tickets in at any event. Organizers now add staff by email, and staff not on the list get `FORBIDDEN`.
+  - A valid signature alone isn't enough: the check-in also requires that the time in the code matches the booking's payment time. That's a second check, not the main defense.
+  - **A test passed for the wrong reason.** My first "no refund" check-in test moved the test clock with `clock.advance(9.5 * 86_400_000)`, but `advance` takes `{ days, hours, … }`. A bare number was silently ignored, so the booking got a full refund instead of none, and an S14 test that "advanced one minute" had not moved time at all. `advance` now throws on anything but an object, and the tests use `{ days: 9, hours: 12 }`. This is my "the AI got this wrong" story for the demo: a test helper that accepts bad input quietly makes tests that prove nothing.
+  - Mutation checks:
+    - Replacing the one-statement check-in with read-then-write failed "two staff scanning at the same moment" (2 admitted).
+    - Removing the signature comparison failed 6 tests.
+    - Restored: 253 pass.
+  - The ticket code isn't included in the organizer's booking list, only for the attendee who owns the booking. There is a test for this.
+  - Full path in headless Chrome:
+    - The organizer adds door staff; adding an attendee's email is refused.
+    - An attendee books 2 and pays; the QR code shows on the confirmation and on My tickets.
+    - **CoreImage decoded the QR from a screenshot of the page.** Staff pasted that code: "Admit 2". Again: "Already used", with the first time. An edited code: "Do not admit".
+    - No CSP errors in the console.
+- **Rules I was unsure about:**
+  - `INVALID_TICKET` is 400; `WRONG_EVENT`, `TICKET_CANCELLED` and `ALREADY_CHECKED_IN` are 409.
+  - Login is limited to 10 per IP per 15 minutes; check-in to 120 per IP per minute (a busy door).
+  - Rate limits ignore `X-Forwarded-For`, because any client can set it.
+  - Check-in isn't restricted to the day of the event.
+  - Camera scanning uses the browser's built-in `BarcodeDetector` (Chrome on Android and macOS). Other browsers paste the code, or use a USB scanner, which types into the field.
+- **The CI workflow can't run until the repo is pushed to GitHub.** It's written and the YAML is minimal, but "a push runs the tests" isn't verified yet.

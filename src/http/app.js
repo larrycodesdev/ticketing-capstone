@@ -11,6 +11,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { DomainError } from '../domain/errors.js';
+import { applySecurityHeaders } from './securityHeaders.js';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -36,6 +37,10 @@ export const STATUS_BY_CODE = Object.freeze({
   OFFER_EXPIRED: 410,
   PAYLOAD_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
+  INVALID_TICKET: 400,
+  WRONG_EVENT: 409,
+  TICKET_CANCELLED: 409,
+  ALREADY_CHECKED_IN: 409,
   RATE_LIMITED: 429,
 });
 
@@ -63,6 +68,7 @@ export function createApp({ router, publicDir, logger = console }) {
   const root = publicDir ? path.resolve(publicDir) : null;
 
   return http.createServer(async (req, res) => {
+    applySecurityHeaders(res);
     try {
       const url = new URL(req.url, 'http://localhost');
       const method = req.method === 'HEAD' ? 'GET' : req.method;

@@ -2,6 +2,7 @@
 import { listMyBookings, cancelBooking, quoteCancel, listMyWaitlist, acceptOffer, leaveWaitlist } from '../api.js';
 import { currentUser, goToLogin } from '../session.js';
 import { renderNav } from '../nav.js';
+import { qrSvg } from '../qr.js';
 import { el, mount, formatMoney, formatDate, formatTime, formatCountdown, statusTag, showMessage } from '../ui.js';
 
 const list = document.querySelector('#tickets');
@@ -88,6 +89,15 @@ function ticketRow(booking) {
       actions,
     ]),
     el('div', { class: 'ticket-stub' }, [
+      booking.ticketCode && booking.status === 'paid'
+        ? el('figure', { class: 'ticket-qr' }, [
+          qrSvg(booking.ticketCode, { label: `QR code for booking ${booking.reference}` }),
+          el('figcaption', { class: 'hint', text: 'Show this at the door' }),
+        ])
+        : null,
+      booking.status === 'checked_in' && booking.checkedInAt
+        ? el('p', { class: 'hint', text: `Used ${formatDate(booking.checkedInAt)}, ${formatTime(booking.checkedInAt)}` })
+        : null,
       el('span', { class: 'ticket-label', text: 'Reference' }),
       el('code', { class: 'ticket-ref', text: booking.reference }),
     ]),

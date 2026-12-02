@@ -5,11 +5,12 @@
 import { getToken, clearSession } from './session.js';
 
 export class ApiError extends Error {
-  constructor(status, code, message) {
+  constructor(status, code, message, details) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    if (details !== undefined) this.details = details;
   }
 }
 
@@ -34,7 +35,7 @@ async function request(method, path, body) {
   }
   if (!res.ok) {
     if (res.status === 401 && token) clearSession(); // the token expired or was revoked
-    throw new ApiError(res.status, data?.error?.code ?? 'UNKNOWN', data?.error?.message ?? `Request failed (${res.status})`);
+    throw new ApiError(res.status, data?.error?.code ?? 'UNKNOWN', data?.error?.message ?? `Request failed (${res.status})`, data?.error?.details);
   }
   return data;
 }
@@ -84,3 +85,10 @@ export const listMyWaitlist = () => request('GET', '/api/waitlist');
 export const joinWaitlist = ({ tierId, quantity }) => request('POST', '/api/waitlist', { tierId, quantity });
 export const acceptOffer = (entryId) => request('POST', `/api/waitlist/${id(entryId)}/accept`);
 export const leaveWaitlist = (entryId) => request('POST', `/api/waitlist/${id(entryId)}/leave`);
+
+// Build 9: door staff and check-in
+export const listEventStaff = (eventId) => request('GET', `/api/events/${id(eventId)}/staff`);
+export const addEventStaff = (eventId, email) => request('POST', `/api/events/${id(eventId)}/staff`, { email });
+export const removeEventStaff = (eventId, staffId) => request('DELETE', `/api/events/${id(eventId)}/staff/${id(staffId)}`);
+export const listMyDoorEvents = () => request('GET', '/api/staff/events');
+export const checkIn = ({ code, eventId }) => request('POST', '/api/checkin', { code, eventId });

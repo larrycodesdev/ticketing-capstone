@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Check-in · Box Office</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/pages/checkin.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="/">Box Office</a>
+      <nav aria-label="Main" id="nav"></nav>
+    </div>
+  </header>
+
+  <main class="wrap narrow" id="main">
+    <h1 class="page-title">Check-in</h1>
+    <p class="notice" id="message" role="alert" hidden></p>
+
+    <form id="scan-form" class="scan-form" novalidate hidden>
+      <div class="field">
+        <label for="event">Event</label>
+        <select id="event" name="eventId" required></select>
+      </div>
+      <div class="field">
+        <label for="code">Ticket code</label>
+        <input id="code" name="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Scan with the camera, or paste a ticket code">
+      </div>
+      <div class="actions">
+        <button class="button" type="submit">Check ticket</button>
+        <button class="button button-secondary" type="button" id="camera" hidden>Scan with camera</button>
+      </div>
+    </form>
+
+    <video id="preview" class="scan-preview" playsinline muted hidden></video>
+
+    <section id="result" class="scan-result" aria-live="assertive" hidden></section>
+    <p class="hint" id="tally"></p>
+  </main>
+</body>
+</html>

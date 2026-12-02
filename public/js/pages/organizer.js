@@ -100,6 +100,53 @@ function bookingsPanel(event) {
   return panel;
 }
 
+/** The door list: staff accounts allowed to scan this event's tickets. */
+function staffPanel(event) {
+  const box = el('div', { class: 'staff-box' });
+  const panel = el('details', { class: 'subpanel' }, [el('summary', { text: 'Door staff' }), box]);
+
+  function render(staff) {
+    const emailId = `staff-email-${event.id}`;
+    const form = el('form', { class: 'inline-form' }, [
+      field(emailId, 'Staff email', { name: 'email', type: 'email', required: true, autocomplete: 'off' }),
+      el('button', { class: 'button', type: 'submit', text: 'Add to door list' }),
+    ]);
+    const errorBox = el('p', { class: 'notice notice-error', role: 'alert', hidden: true });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      showMessage(errorBox, '');
+      try {
+        render((await api.addEventStaff(event.id, form.elements.email.value)).staff);
+      } catch (error) {
+        showMessage(errorBox, error.message);
+      }
+    });
+    mount(box, [
+      staff.length
+        ? el('ul', { class: 'staff-list' }, staff.map((s) => el('li', {}, [
+          el('span', { text: s.name ? `${s.name} (${s.email})` : s.email }),
+          el('button', {
+            class: 'link-button', type: 'button', text: 'Remove',
+            onclick: async () => render((await api.removeEventStaff(event.id, s.id)).staff),
+          }),
+        ])))
+        : el('p', { class: 'hint', text: 'Nobody yet. Staff sign up with a staff account, then you add their email here.' }),
+      form, errorBox,
+    ]);
+  }
+
+  panel.addEventListener('toggle', async () => {
+    if (!panel.open) return;
+    mount(box, el('p', { class: 'loading', text: 'Loading…' }));
+    try {
+      render((await api.listEventStaff(event.id)).staff);
+    } catch (error) {
+      mount(box, el('p', { class: 'notice notice-error', text: error.message }));
+    }
+  });
+  return panel;
+}
+
 function eventCard(event) {
   const published = event.status === 'published';
   const toggle = el('button', {
@@ -132,6 +179,7 @@ function eventCard(event) {
     addTierForm(event),
     editForm(event),
     bookingsPanel(event),
+    staffPanel(event),
   ]);
 }
 

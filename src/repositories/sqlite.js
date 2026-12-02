@@ -14,6 +14,7 @@ const bookingRow = (r) => r && ({
   quantity: r.quantity, unitPriceCents: r.unit_price_cents, totalCents: r.total_cents, status: r.status,
   createdAt: r.created_at, holdExpiresAt: r.hold_expires_at, paidAt: r.paid_at, cancelledAt: r.cancelled_at, chargeId: r.charge_id,
   refundCents: r.refund_cents ?? null, refundId: r.refund_id ?? null, refundedAt: r.refunded_at ?? null, cancelReason: r.cancel_reason ?? null,
+  checkedInAt: r.checked_in_at ?? null, checkedInBy: r.checked_in_by ?? null,
 });
 const waitlistRow = (r) => r && ({
   id: r.id, tierId: r.tier_id, attendeeId: r.attendee_id, quantity: r.quantity, status: r.status, joinedAt: r.joined_at,
@@ -35,6 +36,7 @@ const EVENT_COLUMNS = { status: 'status', title: 'title', city: 'city', venue: '
 const BOOKING_COLUMNS = {
   status: 'status', paidAt: 'paid_at', cancelledAt: 'cancelled_at', chargeId: 'charge_id',
   refundCents: 'refund_cents', refundId: 'refund_id', refundedAt: 'refunded_at', cancelReason: 'cancel_reason',
+  checkedInAt: 'checked_in_at', checkedInBy: 'checked_in_by',
 };
 const WAITLIST_COLUMNS = { status: 'status', offeredAt: 'offered_at', offerExpiresAt: 'offer_expires_at', bookingId: 'booking_id' };
 
@@ -90,6 +92,17 @@ export function createSqliteRepository(db) {
         END AS position
       FROM waitlist_entries w JOIN ticket_tiers t ON t.id = w.tier_id JOIN events e ON e.id = t.event_id
       WHERE w.attendee_id = ? AND w.status IN ('waiting', 'offered') ORDER BY w.seq`),
+    // Check-in in ONE statement: only a paid booking for this event changes, so of two
+    // simultaneous scans exactly one sees a changed row.
+    checkIn: db.prepare(`UPDATE bookings SET status = 'checked_in', checked_in_at = ?, checked_in_by = ?
+                         WHERE reference = ? AND event_id = ? AND status = 'paid'`),
+    assignStaff: db.prepare('INSERT OR IGNORE INTO event_staff (event_id, staff_id, assigned_at) VALUES (?, ?, ?)'),
+    unassignStaff: db.prepare('DELETE FROM event_staff WHERE event_id = ? AND staff_id = ?'),
+    isStaffAssigned: db.prepare('SELECT 1 AS yes FROM event_staff WHERE event_id = ? AND staff_id = ?'),
+    listStaffForEvent: db.prepare(`SELECT u.id, u.email, u.name, s.assigned_at FROM event_staff s JOIN users u ON u.id = s.staff_id
+                                   WHERE s.event_id = ? ORDER BY s.assigned_at`),
+    listEventsForStaff: db.prepare(`SELECT e.* FROM event_staff s JOIN events e ON e.id = s.event_id
+                                    WHERE s.staff_id = ? ORDER BY e.starts_at`),
     countBookingsByTier: db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(quantity), 0) AS seats FROM bookings WHERE tier_id = ? AND status IN ('pending', 'paid', 'checked_in')"),
   };
 
@@ -217,6 +230,28 @@ export function createSqliteRepository(db) {
     },
     async listWaitlistByAttendee(attendeeId) {
       return q.listWaitlistByAttendee.all(attendeeId).map(waitlistRow);
+    },
+
+    // Check-in (Build 9)
+    /** Returns the checked-in booking, or null if it was not a paid booking for this event (or someone was first). */
+    async checkInBooking({ reference, eventId, staffId, at }) {
+      const { changes } = q.checkIn.run(at, staffId, reference, eventId);
+      return changes === 1 ? bookingRow(q.getBookingByReference.get(reference)) : null;
+    },
+    async assignStaff(eventId, staffId, at) {
+      return q.assignStaff.run(eventId, staffId, at).changes === 1;
+    },
+    async unassignStaff(eventId, staffId) {
+      return q.unassignStaff.run(eventId, staffId).changes === 1;
+    },
+    async isStaffAssigned(eventId, staffId) {
+      return Boolean(q.isStaffAssigned.get(eventId, staffId));
+    },
+    async listStaffForEvent(eventId) {
+      return q.listStaffForEvent.all(eventId).map((r) => ({ id: r.id, email: r.email, name: r.name, assignedAt: r.assigned_at }));
+    },
+    async listEventsForStaff(staffId) {
+      return q.listEventsForStaff.all(staffId).map(eventRow);
     },
 
     /** For demos and tests: how many live bookings and seats a tier really has. */

@@ -1,0 +1,21 @@
+# Runs the tests on every push and pull request (S16). A failing test fails the check.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x' # node:sqlite needs 22.13 or newer; 22.x installs the latest 22
+      - run: node --version
+      - run: npm test

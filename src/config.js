@@ -30,6 +30,8 @@ function secret(env, name, warn) {
 export function loadConfig(env = process.env, { warn = (message) => console.warn(message) } = {}) {
   return Object.freeze({
     authSecret: secret(env, 'AUTH_SECRET', warn),
+    // Signs the QR code on each ticket. Separate from AUTH_SECRET, so leaking one does not give the other.
+    ticketSecret: secret(env, 'TICKET_SECRET', warn),
     port: wholeNumber(env, 'PORT', 3000, { min: 0, max: 65535 }),
     // How long an unpaid booking holds its seats.
     holdMinutes: wholeNumber(env, 'HOLD_MINUTES', 10, { min: 1, max: 24 * 60 }),

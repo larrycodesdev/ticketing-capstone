@@ -41,6 +41,7 @@ if ((await repo.listEvents()).length > 0) {
     const event = await events.createEvent(organizerId, input);
     for (const tier of tiers) await events.addTier(organizerId, event.id, tier);
     await events.publish(organizerId, event.id);
+    await repo.assignStaff(event.id, users.staff.id, new Date().toISOString()); // the demo staff can scan every demo event
     console.log(`Added ${event.title} (${tiers.length} tier${tiers.length > 1 ? 's' : ''})`);
   }
   console.log(`Seeded ${EVENTS.length} published events into ${databasePath}`);

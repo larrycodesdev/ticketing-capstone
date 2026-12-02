@@ -13,7 +13,7 @@ before(async () => {
   const router = buildRouter();
   router.post('/api/echo', ({ body }) => ({ status: 201, body }));
   router.get('/api/boom', () => { throw new Error('secret internal detail'); });
-  server = await listen(createApp({ router, publicDir: loadConfig({ AUTH_SECRET: 'x'.repeat(32) }).publicDir, logger }));
+  server = await listen(createApp({ router, publicDir: loadConfig({ AUTH_SECRET: 'x'.repeat(32), TICKET_SECRET: 'y'.repeat(32) }).publicDir, logger }));
 });
 after(() => server.close());
 

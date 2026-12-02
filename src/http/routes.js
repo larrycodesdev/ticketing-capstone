@@ -5,6 +5,7 @@
 import { Router } from './router.js';
 import { DomainError, ErrorCode } from '../domain/errors.js';
 import { createGuards } from './guards.js';
+import { clientIp } from '../lib/rateLimit.js';
 
 /** Query strings are text: turn them into the types the search rules expect. */
 export function parseSearchQuery(query) {
@@ -32,7 +33,7 @@ export function parseSearchQuery(query) {
 
 const bodyOf = (body) => (body && typeof body === 'object' && !Array.isArray(body) ? body : {});
 
-export function buildRouter({ authService, eventService, bookingService, waitlistService } = {}) {
+export function buildRouter({ authService, eventService, bookingService, waitlistService, checkinService, limiters = {} } = {}) {
   const router = new Router();
   router.get('/health', () => ({ body: { status: 'ok' } }));
   if (!authService || !eventService || !bookingService) return router;
@@ -43,7 +44,10 @@ export function buildRouter({ authService, eventService, bookingService, waitlis
 
   // Accounts
   router.post('/api/auth/signup', async ({ body }) => ({ status: 201, body: await authService.signup(bodyOf(body)) }));
-  router.post('/api/auth/login', async ({ body }) => ({ body: await authService.login(bodyOf(body)) }));
+  router.post('/api/auth/login', async ({ body, req }) => {
+    limiters.login?.hit(clientIp(req)); // counted before the password is checked, so guessing is slowed either way
+    return { body: await authService.login(bodyOf(body)) };
+  });
   router.get('/api/auth/me', async (req) => ({ body: { user: await requireUser(req) } }));
 
   // Public events
@@ -92,6 +96,32 @@ export function buildRouter({ authService, eventService, bookingService, waitlis
     router.post('/api/waitlist', async (req) => ({ status: 201, body: await waitlistService.join((await attendee(req)).id, bodyOf(req.body)) }));
     router.post('/api/waitlist/:id/accept', async (req) => ({ status: 201, body: await waitlistService.accept((await attendee(req)).id, req.params.id) }));
     router.post('/api/waitlist/:id/leave', async (req) => ({ body: await waitlistService.leave((await attendee(req)).id, req.params.id) }));
+  }
+
+  // Check-in (Build 9)
+  if (checkinService) {
+    const staff = (req) => requireRole(req, 'staff');
+    router.get('/api/events/:id/staff', async (req) => {
+      const staffList = await checkinService.listStaff((await organizer(req)).id, req.params.id);
+      return { body: { staff: staffList, count: staffList.length } };
+    });
+    router.post('/api/events/:id/staff', async (req) => {
+      const staffList = await checkinService.assignStaff((await organizer(req)).id, req.params.id, bodyOf(req.body));
+      return { status: 201, body: { staff: staffList, count: staffList.length } };
+    });
+    router.delete('/api/events/:id/staff/:staffId', async (req) => {
+      const staffList = await checkinService.removeStaff((await organizer(req)).id, req.params.id, req.params.staffId);
+      return { body: { staff: staffList, count: staffList.length } };
+    });
+    router.get('/api/staff/events', async (req) => {
+      const events = await checkinService.myEvents((await staff(req)).id);
+      return { body: { events, count: events.length } };
+    });
+    router.post('/api/checkin', async (req) => {
+      const user = await staff(req);
+      limiters.checkin?.hit(clientIp(req));
+      return { body: await checkinService.checkIn(user.id, bodyOf(req.body)) };
+    });
   }
 
   return router;

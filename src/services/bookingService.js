@@ -12,10 +12,18 @@ import { BookingState, assertTransition } from '../domain/bookingStateMachine.js
 import { calculateRefund } from '../domain/refundPolicy.js';
 import { EventStatus } from './eventService.js';
 import { newPendingBooking } from './bookingRecords.js';
+import { signTicket } from '../lib/ticketToken.js';
 
 const expiredError = (reference) => new DomainError('BOOKING_EXPIRED', `Booking ${reference} expired because it was not paid in time; its seats were released`);
 
-export function createBookingService({ repo, paymentGateway, seatService, holdMinutes = 10, now = () => new Date() }) {
+export function createBookingService({ repo, paymentGateway, seatService, ticketSecret, holdMinutes = 10, now = () => new Date() }) {
+  /** Paid and checked-in bookings carry their signed QR code, shown only to the attendee who owns them. */
+  const withTicket = (booking) => {
+    if (!booking || !ticketSecret || !booking.paidAt) return booking;
+    if (booking.status !== BookingState.PAID && booking.status !== 'checked_in') return booking;
+    return { ...booking, ticketCode: signTicket({ reference: booking.reference, issuedAt: booking.paidAt }, ticketSecret) };
+  };
+
   const release = (tierId, quantity) => (seatService ? seatService.release(tierId, quantity) : repo.releaseSeats(tierId, quantity));
 
   async function loadOwnBooking(userId, reference) {
@@ -73,11 +81,11 @@ export function createBookingService({ repo, paymentGateway, seatService, holdMi
     /** One booking, with its event and tier names. Someone else's booking is FORBIDDEN (S13). */
     async get(userId, reference) {
       const booking = await loadOwnBooking(userId, reference);
-      return repo.getBookingDetail(booking.reference);
+      return withTicket(await repo.getBookingDetail(booking.reference));
     },
 
     async listMine(userId) {
-      return repo.listBookingsByAttendee(userId);
+      return (await repo.listBookingsByAttendee(userId)).map(withTicket);
     },
 
     /** Pending -> paid. A declined card leaves it pending. A hold that has run out is BOOKING_EXPIRED. */
@@ -97,9 +105,9 @@ export function createBookingService({ repo, paymentGateway, seatService, holdMi
       const paid = await repo.updateBookingIfStatus(booking.id, BookingState.PENDING, {
         status: BookingState.PAID, paidAt: now().toISOString(), chargeId: result.chargeId,
       });
-      if (paid) return paid;
+      if (paid) return withTicket(paid);
       const latest = await repo.getBookingByReference(booking.reference);
-      if (latest.status === BookingState.PAID && latest.chargeId === result.chargeId) return latest; // a twin request saved it; charged once
+      if (latest.status === BookingState.PAID && latest.chargeId === result.chargeId) return withTicket(latest); // a twin request saved it; charged once
       // The booking was cancelled or expired while the card was being charged: give the money straight back.
       await paymentGateway.refund({ chargeId: result.chargeId, amountCents: booking.totalCents, idempotencyKey: `void:${booking.id}` });
       if (latest.cancelReason === 'expired') throw expiredError(booking.reference);

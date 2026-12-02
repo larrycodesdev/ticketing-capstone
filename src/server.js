@@ -10,6 +10,7 @@ const db = openDatabase(config.databasePath);
 const { server, bookingService, waitlistService } = buildServer({
   repo: createSqliteRepository(db),
   authSecret: config.authSecret,
+  ticketSecret: config.ticketSecret,
   publicDir: config.publicDir,
   holdMinutes: config.holdMinutes,
   offerMinutes: config.offerMinutes,

@@ -243,3 +243,19 @@ a.button:hover { color: var(--signal-ink); }
 .waitlist-status { margin: 0; }
 .waitlist-row.is-offered { border-bottom: 2px solid var(--signal); background: var(--ok-bg); padding-inline: var(--space-3); }
 .waitlist-row .countdown-time { color: var(--signal-deep); }
+
+/* Build 9: QR tickets, door staff, check-in */
+.ticket-qr { margin: 0 0 var(--space-3); text-align: center; }
+.ticket-qr .qr { display: block; width: 168px; height: 168px; margin: 0 auto; background: #fff; }
+.ticket-qr figcaption { margin-top: var(--space-1, 4px); }
+.staff-list { list-style: none; padding: 0; margin: 0 0 var(--space-3); }
+.staff-list li { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px dashed var(--ink-soft); }
+.narrow { max-width: 36rem; }
+.scan-form { display: grid; gap: var(--space-3); margin-bottom: var(--space-4); }
+.scan-form select, .scan-form input { width: 100%; }
+.scan-preview { width: 100%; border: 2px solid var(--ink); border-radius: var(--radius); margin-bottom: var(--space-3); }
+.scan-result { border: 3px solid var(--ink); border-radius: var(--radius); padding: var(--space-4); margin-bottom: var(--space-3); }
+.scan-result p { margin: 0 0 var(--space-1, 4px); }
+.scan-verdict { font: 900 2.4rem/1.05 var(--display, var(--body)); text-transform: uppercase; letter-spacing: 0.02em; }
+.scan-result.is-ok { background: var(--signal); border-color: var(--signal-deep); color: var(--signal-ink); }
+.scan-result.is-stop { background: var(--danger); border-color: #7d1c14; color: #fff; }

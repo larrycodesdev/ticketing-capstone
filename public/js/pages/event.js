@@ -1,4 +1,5 @@
 // One event: its tiers, a quantity picker, checkout with a countdown, and mock card payment.
+import { qrSvg } from '../qr.js';
 import { getEvent, getBooking, createBooking, pay, joinWaitlist, listMyWaitlist } from '../api.js';
 import { currentUser, goToLogin } from '../session.js';
 import { tokenizeCard, TEST_CARDS } from '../payments.js';
@@ -188,6 +189,9 @@ function showConfirmation(event, tier, booking) {
         el('p', { text: `${booking.quantity} × ${tier.name} · ${formatMoney(booking.totalCents)} paid` }),
       ]),
       el('div', { class: 'ticket-stub' }, [
+        booking.ticketCode
+          ? el('figure', { class: 'ticket-qr' }, [qrSvg(booking.ticketCode, { label: `QR code for booking ${booking.reference}` }), el('figcaption', { class: 'hint', text: 'Show this at the door' })])
+          : null,
         el('span', { class: 'ticket-label', text: 'Reference' }),
         el('code', { class: 'ticket-ref', text: booking.reference }),
       ]),
