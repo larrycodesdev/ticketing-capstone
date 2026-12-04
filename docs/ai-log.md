@@ -169,4 +169,5 @@ For every significant prompt: what I asked, what came back, and what was wrong w
   - Rate limits ignore `X-Forwarded-For`, because any client can set it.
   - Check-in isn't restricted to the day of the event.
   - Camera scanning uses the browser's built-in `BarcodeDetector` (Chrome on Android and macOS). Other browsers paste the code, or use a USB scanner, which types into the field.
+- **A doc went stale.** A final check of every Build's "Done when" list found that `docs/api-examples.md` still used Build 4's `x-user-id` header, which Build 7 had replaced with login tokens: most of its curl calls returned 401. It now covers signup and login tokens plus the Build 8 and 9 calls, and every block was run against the live server with the expected statuses. Lesson: when a Build changes how the API works, re-run the old docs too.
 - **The CI workflow can't run until the repo is pushed to GitHub.** It's written and the YAML is minimal, but "a push runs the tests" isn't verified yet.
