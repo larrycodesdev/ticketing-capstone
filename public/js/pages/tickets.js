@@ -77,6 +77,21 @@ function fillActions(booking, actions) {
   mount(actions, items);
 }
 
+/** For when there is no camera at the door: the same code as the QR, as text staff can paste. */
+function copyCodeButton(code) {
+  const button = el('button', { class: 'link-button copy-code', type: 'button', text: 'Copy code' });
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      button.textContent = 'Copied';
+    } catch {
+      window.prompt('Copy the ticket code:', code);
+    }
+    setTimeout(() => { button.textContent = 'Copy code'; }, 2000);
+  });
+  return button;
+}
+
 function ticketRow(booking) {
   const actions = el('div', { class: 'actions' });
   fillActions(booking, actions);
@@ -93,6 +108,7 @@ function ticketRow(booking) {
         ? el('figure', { class: 'ticket-qr' }, [
           qrSvg(booking.ticketCode, { label: `QR code for booking ${booking.reference}` }),
           el('figcaption', { class: 'hint', text: 'Show this at the door' }),
+          copyCodeButton(booking.ticketCode),
         ])
         : null,
       booking.status === 'checked_in' && booking.checkedInAt

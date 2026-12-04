@@ -259,3 +259,4 @@ a.button:hover { color: var(--signal-ink); }
 .scan-verdict { font: 900 2.4rem/1.05 var(--display, var(--body)); text-transform: uppercase; letter-spacing: 0.02em; }
 .scan-result.is-ok { background: var(--signal); border-color: var(--signal-deep); color: var(--signal-ink); }
 .scan-result.is-stop { background: var(--danger); border-color: #7d1c14; color: #fff; }
+.ticket-qr .copy-code { font-size: 0.8rem; margin-top: var(--space-1); }
