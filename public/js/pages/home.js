@@ -37,7 +37,10 @@ function eventRow(event) {
   ]);
 }
 
+let latestSearch = 0; // only the newest search may update the list (an older, slower reply is dropped)
+
 async function search() {
+  const mine = ++latestSearch;
   showMessage(message, '');
   const data = new FormData(form);
   const maxPriceText = String(data.get('maxPrice') ?? '').trim();
@@ -55,9 +58,11 @@ async function search() {
   results.setAttribute('aria-busy', 'true');
   try {
     const { events } = await listEvents({ q: data.get('q'), city: data.get('city'), maxPriceCents, sort: data.get('sort') });
+    if (mine !== latestSearch) return;
     count.textContent = events.length === 1 ? '1 event' : `${events.length} events`;
     mount(results, events.length ? events.map(eventRow) : el('li', { class: 'empty', text: 'No events match. Try a different city or a higher price.' }));
   } catch (error) {
+    if (mine !== latestSearch) return;
     count.textContent = '';
     mount(results);
     showMessage(message, `Could not load events. ${error.message}`);
@@ -72,6 +77,16 @@ form.addEventListener('submit', (event) => {
 });
 form.elements.sort.addEventListener('change', search);
 form.elements.city.addEventListener('change', search);
+
+// The text boxes search as you type, after a short pause. Clearing a box (including the browser's
+// own clear button) fires 'input' too, so the full list comes back without pressing Enter.
+let typingTimer;
+for (const name of ['q', 'maxPrice']) {
+  form.elements[name].addEventListener('input', () => {
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(search, 300);
+  });
+}
 
 renderNav();
 const cities = await listCities().catch(() => []);
